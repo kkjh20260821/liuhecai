@@ -1,0 +1,46 @@
+<?php
+require __DIR__.'/bootstrap.php';
+use app\support\{JsonStore,AdminLotterySources,LotterySourceReader,AccountException};
+$path=dirname(__DIR__).'/runtime/verification-lottery-sources-'.bin2hex(random_bytes(6)).'.json';$store=new JsonStore($path);$passed=0;
+function lscheck(bool $ok,string $label):void{global $passed;if(!$ok)throw new RuntimeException('FAIL '.$label);$passed++;echo "PASS $label\n";}
+function lsreject(callable $fn,int $status,string $label):void{try{$fn();}catch(InvalidArgumentException $e){lscheck($status===422,$label);return;}catch(AccountException $e){lscheck($e->getCode()===$status,$label);return;}throw new RuntimeException('Expected rejection: '.$label);}
+$store->update(function($s){foreach(['root'=>['SUPER_ADMIN'],'reader'=>['ADMIN'],'denied'=>['ADMIN'],'ledger'=>['ACCOUNTING']] as $id=>$roles)$s['adminSessions'][$id]=['login'=>$id.'@example.test','roles'=>$roles,'permissions'=>$id==='reader'||$id==='ledger'?['ADMIN_ISSUES']:[],'expiresAt'=>time()+3600];return $s;});
+$evidence=json_decode(file_get_contents(dirname(__DIR__,2).'/docs/evidence/lottery-provider-runtime-2026-11-26.json'),true,512,JSON_THROW_ON_ERROR);$payloads=[];foreach($evidence['responses'] as $r)$payloads[$r['response']['data']['lotteryType']===2?'MACAU':'HONGKONG']=json_encode($r['response']);
+$clock=fn()=>strtotime('2026-11-26T19:00:00+08:00');$body=$payloads['MACAU'];$transport=fn($url)=>$body;
+$service=new AdminLotterySources($store,function($url)use(&$body){return $body;},$clock);$initial=$store->read();
+lsreject(fn()=>$service->listing('','MACAU'),401,'anonymous source read denied');lsreject(fn()=>$service->listing('denied','MACAU'),403,'administrator without issue permission denied');lsreject(fn()=>$service->listing('ledger','MACAU'),403,'accounting identity cannot read source configurations');
+lscheck($service->listing('reader','MACAU')['canManage']===false,'issue reader sees source list without write capability');lscheck($service->listing('root','MACAU')['sources']===[]&&$store->read()===$initial,'empty GET does not create default sources or mutate state');
+$input=['name'=>'备用源','endpoint'=>'https://181649.com/49api/lottery-last?lotteryType=2','format'=>'UNITE49','priority'=>20,'enabled'=>false,'revision'=>0,'requestId'=>'create-source-0001'];
+lsreject(fn()=>$service->save('reader','MACAU',null,$input,'192.0.2.1'),403,'issue reader cannot modify global sources');
+foreach(['http://181649.com/feed','https://other.example.test/feed','https://user:pass@181649.com/feed','https://181649.com/feed#frag','file:///etc/passwd','https://181649.com:8443/feed'] as $url)lsreject(fn()=>LotterySourceReader::endpoint($url),422,'out of policy endpoint rejected');
+$row=$service->save('root','MACAU',null,$input,'192.0.2.1');$id=$row['id'];lscheck($row['revision']===1&&!$row['enabled'],'new source persists disabled with version one');
+lscheck($service->save('root','MACAU',null,$input,'192.0.2.1')===$row&&count($service->listing('root','MACAU')['sources'])===1,'lost create response retries reuse the original receipt');
+lsreject(fn()=>$service->save('root','MACAU',null,array_replace($input,['priority'=>10]),'192.0.2.1'),409,'same retry ID rejects changed configuration');
+$update=array_replace($input,['name'=>'主源候选','enabled'=>true,'revision'=>1,'requestId'=>'update-source-0001']);$changed=$service->save('root','MACAU',$id,$update,'192.0.2.1');
+lsreject(fn()=>$service->save('root','MACAU',$id,array_replace($update,['requestId'=>'stale-update-0001']),'192.0.2.1'),409,'stale source revision is rejected');
+lscheck((new AdminLotterySources(new JsonStore($path)))->listing('root','MACAU')['sources'][0]['revision']===2,'fresh service reads committed source configuration');
+lsreject(fn()=>$service->test('root','MACAU',$id,'192.0.2.1'),409,'manual mode rejects test before network access');
+$store->update(function($s){$s['lotteryManagement']['MACAU']=['autoMode'=>true];return $s;});
+$baseline=$store->read();$result=$service->test('root','MACAU',$id,'192.0.2.1');lscheck($result['status']==='COMPLETE'&&$result['snapshot']['drawnIssueNumber']==='2026329'&&$result['snapshot']['issueNumber']==='2026330','observed UNITE49 uses year/period rather than eight digit provider ID');
+lscheck(count($result['snapshot']['winningNumbers'])===7&&$result['snapshot']['winningNumbers'][0]['number']==='45'&&$result['snapshot']['winningNumbers'][0]['zodiac']==='狗','observed provider number and attributes are retained');
+$after=$store->read();foreach(['issueCatalog','orders','accountBusiness','salespersons','quickTasks','payments','walletLedger','walletBalances','issueSettings'] as $key)lscheck(($baseline[$key]??null)===($after[$key]??null),'test preserves '.$key);
+$hk=LotterySourceReader::parse($payloads['HONGKONG'],'UNITE49','HONGKONG',$initial);lscheck($hk['drawnIssueNumber']==='2026124'&&$hk['issueNumber']==='2026125'&&$hk['nextDrawDate']==='2026-11-28','observed Hong Kong next draw date is not synthesized as next day');
+lsreject(fn()=>LotterySourceReader::parse($payloads['HONGKONG'],'UNITE49','MACAU',$initial),422,'cross market feed rejected');
+$malicious=json_decode($payloads['MACAU'],true);$malicious['data']['numberList'][0]['color']=[];lsreject(fn()=>LotterySourceReader::parse(json_encode($malicious),'UNITE49','MACAU',$initial),422,'malformed provider color type rejects cleanly without a server error');
+$standard=['lotteryCode'=>'MACAU','drawnIssueNumber'=>'2026329','drawDate'=>'2026-11-25','numbers'=>[45,6,46,33,31,40,44],'nextIssueNumber'=>'2026330','nextDrawDate'=>'2026-11-26'];
+lscheck(LotterySourceReader::parse(json_encode($standard),'STANDARD_JSON','MACAU',$initial)['metadataSource']==='LOCAL_ZODIAC_CONFIG','standard JSON number attributes explicitly use local mapping');
+foreach([array_replace($standard,['numbers'=>[1,2,3,4,5,6,6]]),array_replace($standard,['drawDate'=>'2026-02-30']),array_replace($standard,['nextIssueNumber'=>'2026000']),array_replace($standard,['numbers'=>[1,2,3,4,5,6]]),array_replace($standard,['nextDrawDate'=>'2026-11-24'])] as $bad)lsreject(fn()=>LotterySourceReader::parse(json_encode($bad),'STANDARD_JSON','MACAU',$initial),422,'malformed or incomplete standard feed rejected');
+$body='{"code":10000,"data":{}}';lscheck($service->test('root','MACAU',$id,'192.0.2.1')['status']==='INCOMPLETE','incomplete feed is not marked complete');
+$broken=new AdminLotterySources($store,fn()=>throw new RuntimeException('secret transport diagnostic'),$clock);$failed=$broken->test('root','MACAU',$id,'192.0.2.1');lscheck($failed['status']==='ERROR'&&$failed['snapshot']===null&&!str_contains(json_encode($failed),'secret'),'transport failure has no fabricated sample or diagnostic leak');
+$body=$payloads['MACAU'];$during=new AdminLotterySources($store,function()use($store,$body,$id){$store->update(function($s)use($id){$s['lotterySources']['MACAU']['sources'][$id]['revision']++;return $s;});return $body;},$clock);
+$logs=count($service->listing('root','MACAU')['logs']);lsreject(fn()=>$during->test('root','MACAU',$id,'192.0.2.1'),409,'configuration changed during network read rejects stale result');lscheck(count($service->listing('root','MACAU')['logs'])===$logs,'stale read does not append a misleading test record');
+$revoke=new AdminLotterySources($store,function()use($store,$body){$store->update(function($s){unset($s['adminSessions']['root']);return $s;});return $body;},$clock);lsreject(fn()=>$revoke->test('root','MACAU',$id,'192.0.2.1'),401,'session revoked during network read cannot commit a result');
+$store->update(function($s){$s['adminSessions']['root']=['login'=>'root@example.test','roles'=>['SUPER_ADMIN'],'expiresAt'=>time()+3600];return $s;});
+for($i=0;$i<32;$i++)$service->test('root','MACAU',$id,'192.0.2.1');lscheck(count($service->listing('root','MACAU')['logs'])===30,'recent configuration and test history is bounded to thirty records');
+$late=new AdminLotterySources($store,fn()=>$payloads['MACAU'],fn()=>strtotime('2026-11-28T12:00:00+08:00'));lscheck($late->test('root','MACAU',$id,'192.0.2.1')['status']==='STALE','old next draw date reports stale instead of healthy');
+$conflicted=json_decode($payloads['MACAU'],true);$conflicted['data']['numberList'][0]['number']='01';
+$store->update(function($s){$feed=json_decode(file_get_contents(dirname(__DIR__,2).'/docs/evidence/lottery-provider-runtime-2026-11-26.json'),true)['responses'][0]['response']['data'];$values=array_map(fn($ball)=>(int)$ball['number'],$feed['numberList']);$s['issueCatalog']['markets']['MACAU']['items'][]=['issueNumber'=>'2026329','status'=>'CLOSED','businessDate'=>'2026-11-25','drawAt'=>'2026-11-25 21:34:00','numbers'=>array_slice($values,0,6),'special'=>$values[6]];return $s;});
+$conflict=new AdminLotterySources($store,fn()=>json_encode($conflicted),$clock);lscheck($conflict->test('root','MACAU',$id,'192.0.2.1')['status']==='CONFLICT','existing different local result is reported as conflict without overwriting numbers');
+lscheck($service->listing('root','HONG_KONG')['sources']===[],'market source configurations remain independent');
+lsreject(fn()=>$service->handle('root','DELETE','sources',[],[],'192.0.2.1'),405,'source config has no implicit delete endpoint');
+echo "PASSED $passed lottery source assertions; state ".basename($path)."\n";

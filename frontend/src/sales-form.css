@@ -1,0 +1,83 @@
+.sales-form-layout { height:calc(100dvh - 101px);overflow:hidden }
+.sales-form-layout>.form-page { height:calc(100dvh - 149px);padding:20px;border-radius:14px;overflow-y:auto;overflow-x:hidden;box-shadow:0 4px 18px #263d5910 }
+.sales-form-heading { display:flow-root }
+.sales-form-layout .sales-form-heading h2 { margin:20px 0 28px;font-size:25px;line-height:33px;font-weight:700;color:#1d2939 }
+.sales-form-layout .account-type { margin:-12px 0 0;gap:18px;min-height:38px }
+.sales-form-layout .account-type>b { font-size:14px;font-weight:600 }
+.sales-form-layout .segmented { height:38px;padding:0;border:0;background:transparent;gap:10px }
+.sales-form-layout .segmented button { padding:8px 16px;border:1px solid #dce4ef;border-radius:8px;background:#fff;white-space:nowrap }
+.sales-form-layout .segmented button.active { background:#edf5ff;border-color:#6fa7ed;color:#1768c3 }
+.sales-form-layout .page-description { margin:0 0 59px;color:#8490a2;font-size:13px;line-height:19px }
+.sales-form-layout .account-type+.page-description { margin-top:14px }
+.sales-form-grid { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 18px }
+.sales-form-layout .field-label { display:flex;flex-direction:column;gap:9px;min-width:0;font-weight:500;font-size:14px;line-height:19px;color:#41536a }
+.sales-form-layout .field-label>span { display:block }
+.sales-form-layout .field-label em { color:#e35165;font-style:normal }
+.sales-form-layout .field-label input,.sales-form-layout .field-label select,.sales-form-layout .field-label textarea { display:block;width:100%;min-width:0;height:38px;padding:8px 12px;border:1px solid #d5dfec;border-radius:8px;background:#fff;font-size:13px;color:#3c4f66;outline:none }
+.sales-form-layout input:focus,.sales-form-layout select:focus,.sales-form-layout textarea:focus { border-color:#69a1eb;box-shadow:0 0 0 2px #e7f1ff }
+.sales-form-layout .field-label small,.sales-form-layout .self-message small { font-size:12px;line-height:16px;font-weight:400;color:#8b97a7 }
+.sales-form-grid>.field-label { min-height:91px }
+.sales-form-layout .self-message { display:flex;flex-direction:column;justify-content:center;gap:9px;padding-top:15px;color:#4d617b;font-size:14px;line-height:19px }
+.self-message>span { display:flex;align-items:center;gap:8px }
+.sales-form-layout input[type=checkbox] { width:17px;height:17px;margin:0;accent-color:#2b7bd4;flex:none }
+.sales-form-layout .remark-field { margin-top:28px }
+.sales-form-layout .remark-field textarea { resize:vertical;height:78px;min-height:78px }
+.sales-form-layout .preprocess-section { margin-top:36px;padding:12px;border:1px solid #dfe7f0;border-radius:10px;background:#fbfcfe }
+.sales-form-layout .preprocess-section>header { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 }
+.sales-form-layout h2,.sales-form-layout h4 { margin:0;font-size:15px;line-height:20px;font-weight:600;color:#3d536d }
+.sales-form-layout .preprocess-section header p { margin:7px 0 12px;font-size:12px;line-height:18px;color:#8b97a7 }
+.sales-form-layout .preprocess-section header .button { min-width:78px;min-height:30px;font-size:12px }
+.rule-scroll { overflow-x:auto }
+.rule-column-headings,.sales-form-layout .preprocess-rule { display:grid;grid-template-columns:48px repeat(4,minmax(0,1fr)) 28px;gap:8px;align-items:center;margin:0;padding:0 }
+.rule-column-headings { font-size:12px;line-height:17px;margin-bottom:7px;color:#697d96 }
+.sales-form-layout .preprocess-rule { padding-bottom:6px }
+.sales-form-layout .preprocess-rule input:not([type=checkbox]) { width:100%;min-width:0;height:34px;border:1px solid #d5dfec;border-radius:7px;padding:5px 9px;font-size:12px }
+.sales-form-layout .preprocess-rule input:disabled { background:#f0f3f7 }
+.rule-boundary { display:block;font-size:11px;line-height:16px;color:#8b97a7;margin-top:2px }
+.play-settings { margin-top:36px }
+.play-settings-heading { display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap }
+.play-settings-heading .switch-label { color:#657994;font-size:12px;gap:7px }
+.play-settings-heading small { font-size:11px }
+.sales-form-layout .config-actions { display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0 0;margin:0;font-size:12px }
+.sales-form-layout .config-actions .button { min-height:30px;font-size:12px;padding:0 12px }
+.config-description { margin:12px 0 0;color:#8b97a7;font-size:12px;line-height:18px }
+.sales-form-layout .config-groups { display:block;max-height:none;overflow:visible }
+.sales-form-layout .config-group { margin-top:24px;border:1px solid #dce5ef;border-radius:9px;overflow:hidden }
+.sales-form-layout .config-group h3 { margin:0;padding:8px 12px;height:35px;background:#f2f6fb;font-size:14px;line-height:19px;color:#3e5775 }
+.sales-form-layout .config-table-wrap { overflow-x:auto;max-height:none;border:0;margin:0;border-radius:0 }
+.sales-form-layout .config-table { width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;font-size:13px }
+.sales-form-layout .config-table th { height:36px;padding:8px 12px;text-align:left;font-weight:500;font-size:12px;color:#71839a;background:#f8fafd;border-bottom:1px solid #e7edf5;width:auto;position:static }
+.sales-form-layout .config-table td { height:56px;padding:8px 12px;border-bottom:1px solid #edf1f6;color:#405470;font-size:13px;text-align:left }
+.sales-form-layout .config-table tbody tr:last-child td { border-bottom:0 }
+.sales-form-layout .variant-stack { display:flex;gap:12px;align-items:center }
+.sales-form-layout .variant-input { display:flex;align-items:center;gap:6px;margin:0;white-space:nowrap }
+.sales-form-layout .variant-input>span { font-size:12px;color:#8998aa }
+.sales-form-layout .variant-input>small { font-size:11px;color:#8b97a7 }
+.sales-form-layout .config-table input:not([type=checkbox]) { height:38px;width:80px;min-width:0;padding:7px 9px;border:1px solid #d5dfec;border-radius:7px;background:#fff;font-size:13px }
+.sales-form-layout .config-table input:disabled { background:#f0f3f7;color:#a0acb9 }
+.refund-fill { margin:14px 0 0 59.5%;width:40.5%;display:flex;gap:10px;align-items:center }
+.refund-fill input { width:80px;height:28px;padding:4px 8px;border:1px solid #d5dfec;border-radius:6px;font-size:12px }
+.refund-fill .button { min-height:28px;font-size:12px }
+.sales-form-layout .form-footer { display:flex;justify-content:flex-end;gap:12px;margin-top:28px;padding-top:0;border:0 }
+.sales-form-layout .permissions-note { margin-top:28px;padding:16px;background:#f7faff;border:1px solid #e2ebf7;border-radius:10px }
+.permissions-note p { margin:8px 0 0;font-size:12px;line-height:19px;color:#8290a3 }
+.form-navigation { display:flex;justify-content:flex-end;gap:18px;margin-top:18px;font-size:12px }
+.sales-form-layout .form-error { margin:14px 0;color:#c44357 }
+@media(max-width:760px) {
+  .sales-form-layout { height:auto;overflow:visible }
+  .sales-form-layout>.form-page { height:auto;padding:14px;overflow:visible }
+  .sales-form-layout .sales-form-heading h2 { font-size:21px;line-height:27px;margin:20px 0 28px }
+  .sales-form-layout .account-type { align-items:flex-start;gap:10px;flex-direction:column }
+  .sales-form-layout .segmented { height:38px;gap:8px }
+  .sales-form-layout .page-description { font-size:13px;line-height:19px }
+  .sales-form-grid { grid-template-columns:minmax(0,1fr);row-gap:18px }
+  .sales-form-layout .self-message { min-height:70px;padding-top:0 }
+  .sales-form-layout .remark-field textarea { height:78px }
+  .sales-form-layout .preprocess-section>header { align-items:flex-start }
+  .rule-table { min-width:720px }
+  .sales-form-layout .preprocess-section { padding:12px;min-width:0 }
+  .sales-form-layout .config-table { min-width:700px }
+  .play-settings-heading { gap:12px }
+  .sales-form-layout .config-actions { gap:8px }
+  .refund-fill { margin-left:0;width:100%;justify-content:flex-end }
+}

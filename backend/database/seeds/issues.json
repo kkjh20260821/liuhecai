@@ -1,0 +1,23 @@
+{
+  "source": "local-demo-fixture",
+  "markets": {
+    "MACAU": {
+      "name": "澳门",
+      "current": "2026327",
+      "drawTime": "21:34:00",
+      "items": [
+        { "issueNumber": "2026327", "businessDate": "2026-11-23", "drawAt": "2026-11-23 21:34:00", "status": "OPEN", "numbers": [], "special": null },
+        { "issueNumber": "2026326", "businessDate": "2026-11-22", "drawAt": "2026-11-22 21:34:00", "status": "CLOSED", "numbers": [9,16,22,36,5,47], "special": 23 }
+      ]
+    },
+    "HONGKONG": {
+      "name": "香港",
+      "current": "2026124",
+      "drawTime": "21:30:00",
+      "items": [
+        { "issueNumber": "2026124", "businessDate": "2026-11-24", "drawAt": "2026-11-24 21:30:00", "status": "OPEN", "numbers": [], "special": null },
+        { "issueNumber": "2026123", "businessDate": "2026-11-19", "drawAt": "2026-11-19 21:30:00", "status": "SETTLED", "numbers": [49,32,18,12,47,45], "special": 41 }
+      ]
+    }
+  }
+}

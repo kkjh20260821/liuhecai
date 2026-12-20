@@ -1,0 +1,1 @@
+<template><main class="standalone-page"><section class="pairing-card panel"><span class="brand-mark">6</span><h1>试用已到期</h1><p>当前账号的试用权益已结束，请从邀请奖励页面查看可用套餐。</p><RouterLink class="button button-primary" to="/rewards">查看套餐</RouterLink></section></main></template>

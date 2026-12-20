@@ -1,0 +1,27 @@
+{
+  "name": "dafuhao/rebuild-api",
+  "description": "Vue + webman API for the Dafuhao reconstruction",
+  "type": "project",
+  "require": {
+    "php": ">=8.1",
+    "workerman/webman-framework": "^2.1",
+    "monolog/monolog": "^3.0",
+    "vlucas/phpdotenv": "^5.6"
+  },
+  "autoload": {
+    "psr-4": {
+      "app\\": "app/",
+      "support\\": "support/"
+    }
+  },
+  "scripts": {
+    "start": "php start.php start",
+    "test:smoke": "php scripts/smoke.php",
+    "test:recording-status": "php scripts/recording-status-smoke.php",
+    "test:replenishment": "php scripts/replenishment-smoke.php"
+  },
+  "config": {
+    "sort-packages": true,
+    "platform": { "php": "8.1.0" }
+  }
+}

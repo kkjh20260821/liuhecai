@@ -1,0 +1,647 @@
+{
+  "source": "captured-readonly-browser-dom:live-issues-20261126",
+  "capturedAt": "2026-11-26",
+  "origin": "https://www.dafuhao.co",
+  "observationMethod": "authenticated read-only browser DOM; current history page, both markets",
+  "externalWritesPerformed": false,
+  "accountScopedFieldsOmitted": [
+    "betCount",
+    "orderCount"
+  ],
+  "markets": {
+    "MACAU": {
+      "name": "澳门",
+      "current": "2026329",
+      "drawTime": "21:34:00",
+      "items": [
+        {
+          "issueNumber": "2026330",
+          "businessDate": "2026-11-26",
+          "openAt": "2026-11-26T17:30:00+08:00",
+          "drawAt": "2026-11-26T21:34:00+08:00",
+          "status": "CLOSED",
+          "numbers": [],
+          "special": null,
+          "winningNumbers": []
+        },
+        {
+          "issueNumber": "2026329",
+          "businessDate": "2026-11-25",
+          "openAt": "2026-11-25T17:30:00+08:00",
+          "drawAt": "2026-11-25T21:34:00+08:00",
+          "status": "SETTLED",
+          "numbers": [
+            45,
+            6,
+            46,
+            33,
+            31,
+            40
+          ],
+          "special": 44,
+          "winningNumbers": [
+            {
+              "number": "45",
+              "zodiac": "狗",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "06",
+              "zodiac": "牛",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "46",
+              "zodiac": "鸡",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "33",
+              "zodiac": "狗",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "31",
+              "zodiac": "鼠",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "40",
+              "zodiac": "兔",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "44",
+              "zodiac": "猪",
+              "element": "",
+              "color": "green"
+            }
+          ]
+        },
+        {
+          "issueNumber": "2026328",
+          "businessDate": "2026-11-24",
+          "openAt": "2026-11-24T17:30:00+08:00",
+          "drawAt": "2026-11-24T21:34:00+08:00",
+          "status": "CLOSED",
+          "numbers": [
+            15,
+            21,
+            31,
+            5,
+            12,
+            47
+          ],
+          "special": 6,
+          "winningNumbers": [
+            {
+              "number": "15",
+              "zodiac": "龙",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "21",
+              "zodiac": "狗",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "31",
+              "zodiac": "鼠",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "05",
+              "zodiac": "虎",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "12",
+              "zodiac": "羊",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "47",
+              "zodiac": "猴",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "06",
+              "zodiac": "牛",
+              "element": "",
+              "color": "green"
+            }
+          ]
+        },
+        {
+          "issueNumber": "2026327",
+          "businessDate": "2026-11-23",
+          "openAt": "2026-11-23T17:30:00+08:00",
+          "drawAt": "2026-11-23T21:34:00+08:00",
+          "status": "SETTLED",
+          "numbers": [
+            21,
+            49,
+            7,
+            41,
+            46,
+            36
+          ],
+          "special": 45,
+          "winningNumbers": [
+            {
+              "number": "21",
+              "zodiac": "狗",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "49",
+              "zodiac": "马",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "07",
+              "zodiac": "鼠",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "41",
+              "zodiac": "虎",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "46",
+              "zodiac": "鸡",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "36",
+              "zodiac": "羊",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "45",
+              "zodiac": "狗",
+              "element": "",
+              "color": "red"
+            }
+          ]
+        }
+      ]
+    },
+    "HONGKONG": {
+      "name": "香港",
+      "current": "2026124",
+      "drawTime": "21:30:00",
+      "items": [
+        {
+          "issueNumber": "2026125",
+          "businessDate": "2026-11-28",
+          "openAt": "2026-11-28T17:30:00+08:00",
+          "drawAt": "2026-11-28T21:30:00+08:00",
+          "status": "CLOSED",
+          "numbers": [],
+          "special": null,
+          "winningNumbers": []
+        },
+        {
+          "issueNumber": "2026124",
+          "businessDate": "2026-11-24",
+          "openAt": "2026-11-24T17:30:00+08:00",
+          "drawAt": "2026-11-24T21:30:00+08:00",
+          "status": "SETTLED",
+          "numbers": [
+            41,
+            1,
+            28,
+            20,
+            35,
+            26
+          ],
+          "special": 36,
+          "winningNumbers": [
+            {
+              "number": "41",
+              "zodiac": "虎",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "01",
+              "zodiac": "马",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "28",
+              "zodiac": "兔",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "20",
+              "zodiac": "猪",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "35",
+              "zodiac": "猴",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "26",
+              "zodiac": "蛇",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "36",
+              "zodiac": "羊",
+              "element": "",
+              "color": "blue"
+            }
+          ]
+        },
+        {
+          "issueNumber": "2026123",
+          "businessDate": "2026-11-19",
+          "openAt": "2026-11-19T17:30:00+08:00",
+          "drawAt": "2026-11-19T21:30:00+08:00",
+          "status": "SETTLED",
+          "numbers": [
+            49,
+            32,
+            18,
+            12,
+            47,
+            45
+          ],
+          "special": 41,
+          "winningNumbers": [
+            {
+              "number": "49",
+              "zodiac": "马",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "32",
+              "zodiac": "猪",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "18",
+              "zodiac": "牛",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "12",
+              "zodiac": "羊",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "47",
+              "zodiac": "猴",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "45",
+              "zodiac": "狗",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "41",
+              "zodiac": "虎",
+              "element": "",
+              "color": "blue"
+            }
+          ]
+        },
+        {
+          "issueNumber": "2026122",
+          "businessDate": "2026-11-17",
+          "openAt": "2026-11-17T17:30:00+08:00",
+          "drawAt": "2026-11-17T21:30:00+08:00",
+          "status": "SETTLED",
+          "numbers": [
+            30,
+            42,
+            7,
+            4,
+            45,
+            18
+          ],
+          "special": 36,
+          "winningNumbers": [
+            {
+              "number": "30",
+              "zodiac": "牛",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "42",
+              "zodiac": "牛",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "07",
+              "zodiac": "鼠",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "04",
+              "zodiac": "兔",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "45",
+              "zodiac": "狗",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "18",
+              "zodiac": "牛",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "36",
+              "zodiac": "羊",
+              "element": "",
+              "color": "blue"
+            }
+          ]
+        },
+        {
+          "issueNumber": "2026121",
+          "businessDate": "2026-11-15",
+          "openAt": "2026-11-15T17:30:00+08:00",
+          "drawAt": "2026-11-15T21:30:00+08:00",
+          "status": "SETTLED",
+          "numbers": [
+            8,
+            35,
+            47,
+            43,
+            11,
+            2
+          ],
+          "special": 48,
+          "winningNumbers": [
+            {
+              "number": "08",
+              "zodiac": "猪",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "35",
+              "zodiac": "猴",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "47",
+              "zodiac": "猴",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "43",
+              "zodiac": "鼠",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "11",
+              "zodiac": "猴",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "02",
+              "zodiac": "蛇",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "48",
+              "zodiac": "羊",
+              "element": "",
+              "color": "blue"
+            }
+          ]
+        },
+        {
+          "issueNumber": "2026120",
+          "businessDate": "2026-11-12",
+          "openAt": "2026-11-12T17:30:00+08:00",
+          "drawAt": "2026-11-12T21:30:00+08:00",
+          "status": "SETTLED",
+          "numbers": [
+            33,
+            20,
+            24,
+            37,
+            42,
+            46
+          ],
+          "special": 13,
+          "winningNumbers": [
+            {
+              "number": "33",
+              "zodiac": "狗",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "20",
+              "zodiac": "猪",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "24",
+              "zodiac": "羊",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "37",
+              "zodiac": "马",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "42",
+              "zodiac": "牛",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "46",
+              "zodiac": "鸡",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "13",
+              "zodiac": "马",
+              "element": "",
+              "color": "red"
+            }
+          ]
+        },
+        {
+          "issueNumber": "2026119",
+          "businessDate": "2026-11-10",
+          "openAt": "2026-11-10T17:30:00+08:00",
+          "drawAt": "2026-11-10T21:30:00+08:00",
+          "status": "SETTLED",
+          "numbers": [
+            24,
+            11,
+            17,
+            3,
+            13,
+            15
+          ],
+          "special": 19,
+          "winningNumbers": [
+            {
+              "number": "24",
+              "zodiac": "羊",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "11",
+              "zodiac": "猴",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "17",
+              "zodiac": "虎",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "03",
+              "zodiac": "龙",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "13",
+              "zodiac": "马",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "15",
+              "zodiac": "龙",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "19",
+              "zodiac": "鼠",
+              "element": "",
+              "color": "red"
+            }
+          ]
+        },
+        {
+          "issueNumber": "2026118",
+          "businessDate": "2026-11-07",
+          "openAt": "2026-11-07T17:30:00+08:00",
+          "drawAt": "2026-11-07T21:30:00+08:00",
+          "status": "SETTLED",
+          "numbers": [
+            29,
+            14,
+            21,
+            22,
+            11,
+            17
+          ],
+          "special": 40,
+          "winningNumbers": [
+            {
+              "number": "29",
+              "zodiac": "虎",
+              "element": "",
+              "color": "red"
+            },
+            {
+              "number": "14",
+              "zodiac": "蛇",
+              "element": "",
+              "color": "blue"
+            },
+            {
+              "number": "21",
+              "zodiac": "狗",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "22",
+              "zodiac": "鸡",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "11",
+              "zodiac": "猴",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "17",
+              "zodiac": "虎",
+              "element": "",
+              "color": "green"
+            },
+            {
+              "number": "40",
+              "zodiac": "兔",
+              "element": "",
+              "color": "red"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,7 @@
+/vendor/
+/composer.phar
+/runtime/
+/.env
+/storage/*
+!/storage/.gitkeep
+!/storage/.htaccess

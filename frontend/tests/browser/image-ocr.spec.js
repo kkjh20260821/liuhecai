@@ -1,0 +1,168 @@
+import {test,expect} from '@playwright/test'
+import {readFile} from 'node:fs/promises'
+import path from 'node:path'
+import {execFileSync} from 'node:child_process'
+
+async function login(page){
+  await page.goto('/sales');await page.getByLabel('access',{exact:true}).fill('local-demo-gate');await page.getByRole('button',{name:'下一步',exact:true}).click()
+  await page.getByLabel('账号',{exact:true}).fill('demo@example.test');await page.getByLabel('密码',{exact:true}).fill('ChangeMe_12345');await page.getByRole('button',{name:'登录',exact:true}).click();await expect(page).toHaveURL('/sales')
+  await expect(page.locator('.params strong').first()).not.toHaveText('—')
+}
+async function paste(page,bytes){
+  await page.getByLabel('原文录入',{exact:true}).evaluate((el,data)=>{
+    const file=new File([new Uint8Array(data)],'printed-order.png',{type:'image/png'}),event=new Event('paste',{bubbles:true,cancelable:true})
+    Object.defineProperty(event,'clipboardData',{value:{items:[{kind:'file',type:'image/png',getAsFile:()=>file}]}});el.dispatchEvent(event)
+  },Array.from(bytes))
+}
+const data=async response=>{expect(response.status(),await response.text()).toBe(200);return (await response.json()).data}
+test('real pasted image runs through OCR and queue to one authoritative order after response loss',async({page})=>{
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));await login(page)
+  const stamp=await data(await page.request.get('/api/bets/workbench-read/images'))
+  let writes=0,sourceKeys=[]
+  await page.route('**/api/bets/quick/image-cases',async route=>{
+    if(route.request().method()!=='POST')return route.continue()
+    writes++;sourceKeys.push(route.request().postDataJSON().sourceKey)
+    if(writes===1){const response=await route.fetch();expect(response.status()).toBe(201);return route.abort('failed')}
+    return route.continue()
+  })
+  await paste(page,await readFile(path.resolve('../docs/verification/ocr-print-fixture.png')))
+  await expect(page.getByRole('alert')).toContainText('接收结果尚未确认')
+  await page.getByRole('button',{name:'重试图片提交',exact:true}).click()
+  const dialog=page.getByRole('dialog',{name:'图片识别',exact:true});await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('已入单',{timeout:20000})
+  await expect(dialog.getByLabel('图片识别文字')).toHaveValue('特码 08 各 10')
+  expect(sourceKeys).toHaveLength(2);expect(new Set(sourceKeys).size).toBe(1)
+  const cases=await data(await page.request.get('/api/bets/quick/image-cases'));expect(cases).toHaveLength(1)
+  expect(cases[0]).toMatchObject({status:'RESOLVED',ocrEngine:'windows',ocrText:'特码 08 各 10',orderIds:expect.any(Array)})
+  expect(cases[0].orderId).toBeTruthy()
+  const linked=await data(await page.request.get(`/api/bets/quick/image-cases/${cases[0].id}/order`))
+  expect(linked).toMatchObject({id:cases[0].orderId,status:'PENDING',amount:'10.00',orderIds:cases[0].orderIds})
+  expect((await data(await page.request.get(`/api/bets/quick/image-cases/order/${linked.id}`)))).toMatchObject({id:cases[0].id})
+  await expect(dialog.locator(`[data-linked-order-id="${linked.id}"]`)).toContainText('10.00 元')
+  expect(await data(await page.request.get('/api/bets/workbench-read/images'))).not.toBe(stamp)
+  const items=await data(await page.request.get(`/api/bets/tema/${cases[0].orderId}/items`))
+  expect(items).toHaveLength(1);expect(items[0]).toMatchObject({selection:[8],amount:'10.00'})
+  await page.screenshot({path:path.resolve('../docs/verification/local-image-ocr-desktop.png'),fullPage:true})
+  await dialog.getByRole('button',{name:'关闭',exact:true}).click()
+  await expect(page.locator(`[data-order-id="${cases[0].orderId}"]`)).toBeVisible()
+  let reverseReads=0
+  await page.route(`**/api/bets/quick/image-cases/order/${linked.id}`,async route=>{if(++reverseReads===1)return route.abort('failed');return route.continue()})
+  await page.locator(`[data-order-id="${cases[0].orderId}"]`).getByRole('button',{name:'查看订单原图',exact:true}).click()
+  await expect(page.locator('.order-error')).toBeVisible()
+  await page.locator(`[data-order-id="${cases[0].orderId}"]`).getByRole('button',{name:'查看订单原图',exact:true}).click()
+  await expect(dialog.locator(`[data-linked-order-id="${linked.id}"]`)).toContainText('10.00 元')
+  await dialog.getByRole('button',{name:'关闭',exact:true}).click()
+  const again=await page.request.post(`/api/bets/quick/image-cases/${cases[0].id}/recognize`,{data:{}});expect((await data(again)).orderId).toBe(cases[0].orderId)
+  expect((await data(await page.request.get('/api/bets/tema?lotteryCode=MACAU'))).total).toBe(1)
+  await page.reload();await expect(page.locator('.quick-image-case-list')).toContainText('已入单')
+  await page.setViewportSize({width:390,height:844});await page.locator('.quick-image-case').click()
+  await expect(dialog.getByLabel('图片识别文字')).toHaveValue('特码 08 各 10')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  await page.screenshot({path:path.resolve('../docs/verification/local-image-ocr-mobile.png'),fullPage:false})
+  await expect(dialog.getByRole('button',{name:'关闭图片识别',exact:true})).toBeFocused()
+  await dialog.getByRole('button',{name:'关闭',exact:true}).focus();await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('button',{name:'关闭图片识别',exact:true})).toBeFocused()
+  await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+test('blank image produces a review state without recording an invented order',async({page})=>{
+  await login(page)
+  const before=await data(await page.request.get('/api/bets/tema?lotteryCode=MACAU'))
+  const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=600;c.height=200;const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,600,200);return c.toDataURL('image/png').split(',')[1]})
+  const response=await page.request.post('/api/bets/quick/image-cases',{data:{sourceType:'PASTE',sourceKey:'browser-blank-image',salespersonId:null,fallbackLotteryCode:'MACAU',contentType:'image/png',imageBase64:png}})
+  expect(response.status()).toBe(201);const row=(await response.json()).data
+  await expect.poll(async()=> (await data(await page.request.get(`/api/bets/quick/image-cases/${row.id}`))).status,{timeout:20000}).toBe('REVIEW_REQUIRED')
+  const result=await data(await page.request.get(`/api/bets/quick/image-cases/${row.id}`))
+  expect(result.orderId).toBeNull();expect(result.ocrText).toBe('');expect(result.errorMessage).toContain('未识别到文字')
+  expect((await data(await page.request.get('/api/bets/tema?lotteryCode=MACAU'))).total).toBe(before.total)
+  await page.getByRole('banner').getByRole('button',{name:'刷新',exact:true}).click()
+  await page.locator(`[data-image-case-id="${row.id}"]`).click()
+  const dialog=page.getByRole('dialog',{name:'图片识别',exact:true})
+  await dialog.getByRole('button',{name:'使用文字人工核对',exact:true}).click()
+  await dialog.getByLabel('人工修正图片文字').fill('特码 09 各 12')
+  await dialog.getByRole('button',{name:'预览修正结果',exact:true}).click()
+  await expect(dialog).toContainText('修正预览：1 注 · 12.00 元')
+  await expect(dialog.getByRole('button',{name:'确认修复并入单',exact:true})).toBeDisabled()
+  await dialog.getByRole('checkbox',{name:'我已对照原图核对文字、号码和金额'}).check()
+  let repairs=0,requestIds=[]
+  await page.route(`**/api/bets/quick/image-cases/${row.id}/repair`,async route=>{
+    repairs++;requestIds.push(route.request().postDataJSON().requestId)
+    if(repairs===1){const response=await route.fetch();expect(response.status()).toBe(200);return route.abort('failed')}
+    return route.continue()
+  })
+  await dialog.getByRole('button',{name:'确认修复并入单',exact:true}).click()
+  await expect(dialog.getByRole('alert').filter({hasText:'修复接收结果尚未确认'})).toBeVisible()
+  await dialog.getByRole('button',{name:'确认修复并入单',exact:true}).click()
+  await expect(dialog).toContainText('已入单',{timeout:15000})
+  expect(new Set(requestIds).size).toBe(1)
+  const repaired=await data(await page.request.get(`/api/bets/quick/image-cases/${row.id}`))
+  expect(repaired).toMatchObject({status:'RESOLVED',manuallyCorrected:true,ocrText:'特码 09 各 12'})
+  const items=await data(await page.request.get(`/api/bets/tema/${repaired.orderId}/items`));expect(items[0]).toMatchObject({selection:[9],amount:'12.00'})
+  expect((await data(await page.request.get('/api/bets/tema?lotteryCode=MACAU'))).total).toBe(before.total+1)
+})
+
+test('repair suggestion stays read only and cannot overwrite a changed manual draft',async({page})=>{
+  await login(page)
+  const bytes=await readFile(path.resolve('../docs/verification/ocr-unclassified-fixture.png'))
+  const created=await page.request.post('/api/bets/quick/image-cases',{data:{sourceType:'PASTE',sourceKey:'browser-suggestion-review',salespersonId:null,fallbackLotteryCode:'MACAU',contentType:'image/png',imageBase64:bytes.toString('base64')}})
+  expect(created.status()).toBe(201);const row=(await created.json()).data
+  await expect.poll(async()=> (await data(await page.request.get(`/api/bets/quick/image-cases/${row.id}`))).status,{timeout:20000}).toBe('REVIEW_REQUIRED')
+  const before=await data(await page.request.get('/api/bets/tema?lotteryCode=MACAU'))
+  const initial=await data(await page.request.get(`/api/bets/quick/image-cases/${row.id}`))
+  const suggestion=await data(await page.request.post(`/api/bets/quick/image-cases/${row.id}/repair`,{data:{}}))
+  expect(suggestion).toMatchObject({text:expect.any(String),method:'PARSER_NORMALIZATION',saveable:false,fragments:expect.any(Array)})
+  expect(await data(await page.request.get(`/api/bets/quick/image-cases/${row.id}`))).toEqual(initial)
+  expect(await data(await page.request.get('/api/bets/tema?lotteryCode=MACAU'))).toEqual(before)
+  await page.getByRole('banner').getByRole('button',{name:'刷新',exact:true}).click()
+  await page.locator(`[data-image-case-id="${row.id}"]`).click()
+  const dialog=page.getByRole('dialog',{name:'图片识别',exact:true})
+  await dialog.getByRole('button',{name:'使用文字人工核对',exact:true}).click()
+  let release,received=false
+  const gate=new Promise(resolve=>release=resolve)
+  await page.route(`**/api/bets/quick/image-cases/${row.id}/repair`,async route=>{const response=await route.fetch();received=true;await gate;await route.fulfill({response})})
+  await dialog.getByRole('button',{name:'自动复核文字',exact:true}).click()
+  await expect.poll(()=>received).toBe(true)
+  const draft='特码 12 各 7'
+  await dialog.getByLabel('人工修正图片文字').fill(draft)
+  release()
+  await expect(dialog).toContainText('检测到已有手工修改')
+  await expect(dialog.getByLabel('人工修正图片文字')).toHaveValue(draft)
+  await dialog.getByRole('button',{name:'采用建议',exact:true}).click()
+  await expect(dialog.getByLabel('人工修正图片文字')).toHaveValue(suggestion.text)
+  await dialog.getByRole('button',{name:'撤销自动修复',exact:true}).click()
+  await expect(dialog.getByLabel('人工修正图片文字')).toHaveValue(draft)
+  expect(await data(await page.request.get('/api/bets/tema?lotteryCode=MACAU'))).toEqual(before)
+  await dialog.getByRole('button',{name:'放大图片',exact:true}).click()
+  await expect(dialog.getByRole('button',{name:'图片适应窗口',exact:true})).toHaveText('125%')
+  await dialog.getByRole('button',{name:'顺时针旋转图片90度',exact:true}).click()
+  await expect(dialog.getByAltText('已保存的订单原图')).toHaveCSS('transform','matrix(0, 1, -1, 0, 0, 0)')
+  await dialog.getByRole('button',{name:'打开原图',exact:true}).click()
+  await expect(page.getByRole('dialog',{name:'原图预览',exact:true})).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog',{name:'原图预览',exact:true})).not.toBeVisible()
+  await expect(dialog).toBeVisible()
+  await page.screenshot({path:path.resolve('../docs/verification/local-image-repair-suggestion-desktop.png'),fullPage:false})
+  await page.setViewportSize({width:390,height:844})
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  await dialog.getByLabel('人工修正图片文字').scrollIntoViewIfNeeded()
+  await page.screenshot({path:path.resolve('../docs/verification/local-image-repair-suggestion-mobile.png'),fullPage:false})
+  await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0)
+})
+test('a valid 19 MiB original survives the base64 HTTP envelope and reaches actual OCR',async({page})=>{
+  await login(page)
+  const file=path.resolve('../backend/runtime/verification-ocr-large-input.png')
+  const script=`from pathlib import Path
+import struct,zlib
+src=Path(${JSON.stringify(path.resolve('../docs/verification/ocr-print-fixture.png'))}).read_bytes()
+payload=b'Comment'+bytes([0])+b'A'*(19*1024*1024)
+chunk=b'tEXt'+payload
+Path(${JSON.stringify(file)}).write_bytes(src[:-12]+struct.pack('>I',len(payload))+chunk+struct.pack('>I',zlib.crc32(chunk))+src[-12:])`
+  execFileSync('python',['-c',script],{windowsHide:true})
+  const bytes=await readFile(file);expect(bytes.length).toBeGreaterThan(19*1024*1024);expect(bytes.length).toBeLessThan(20*1024*1024)
+  const response=await page.request.post('/api/bets/quick/image-cases',{data:{sourceType:'PASTE',sourceKey:'browser-large-original',salespersonId:null,fallbackLotteryCode:'MACAU',contentType:'image/png',imageBase64:bytes.toString('base64')},timeout:30000})
+  expect(response.status(),await response.text()).toBe(201);const row=(await response.json()).data
+  expect(row.sizeBytes).toBe(bytes.length)
+  await expect.poll(async()=> (await data(await page.request.get(`/api/bets/quick/image-cases/${row.id}`))).status,{timeout:20000}).toBe('RESOLVED')
+  const result=await data(await page.request.get(`/api/bets/quick/image-cases/${row.id}`));expect(result.ocrText).toBe('特码 08 各 10')
+  const original=await page.request.get(result.imageUrl);expect(original.status()).toBe(200);expect((await original.body()).equals(bytes)).toBe(true)
+})

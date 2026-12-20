@@ -1,0 +1,91 @@
+<?php
+require __DIR__.'/bootstrap.php';
+use app\support\{JsonStore,AccountStore,AccountDirectory,AccountWorker,AccountException,AuthService,InvitationService,QuickTaskService,OrderLedger,OrderExportService,AnnouncementService,IssueCatalog};
+$path=dirname(__DIR__).'/runtime/verification-accounts-'.bin2hex(random_bytes(8)).'.json';$root=new JsonStore($path);$passed=0;
+putenv('DEMO_INVITE_LIMIT=5');putenv('DEMO_TRIAL_DAYS=7');putenv('DEMO_TRIAL_MAX_PARENT_DEPTH=1');
+function ac_check(bool $ok,string $label):void{global $passed;if(!$ok)throw new RuntimeException('FAIL '.$label);$passed++;echo "PASS $label\n";}
+function ac_reject(callable $f,string $code,string $label):void{try{$f();}catch(AccountException $e){ac_check($e->errorCode===$code,$label);return;}throw new RuntimeException('Accepted '.$label);}
+function ac_invalid(callable $f,string $label):void{try{$f();}catch(InvalidArgumentException){ac_check(true,$label);return;}throw new RuntimeException('Accepted '.$label);}
+function ac_login(AuthService $auth,string $login,string $password,string $ip='account-test',bool $remember=false):array{
+    $r=$auth->access(getenv('DEMO_ACCESS_CODE')?:'local-demo-gate',$ip);preg_match('/dfh_gate=([^;]+)/',$r['headers']['Set-Cookie'][0],$m);
+    return $auth->login(['username'=>$login,'password'=>$password,'remember'=>$remember],$m[1],'',$ip,'Organization smoke');
+}
+$svc=new InvitationService($root);$auth=new AuthService($root);$parent='demo-account';$base=$root->read();
+$p=ac_login($auth,getenv('DEMO_LOGIN')?:'demo@example.test',getenv('DEMO_PASSWORD')?:'ChangeMe_12345');$parentToken=$p['data']['token'];
+ac_check($p['status']===200,'existing demo login retained');
+$d=$svc->draft($parent);ac_check($svc->draft($parent)===$d,'active draft reused without consuming quota');
+ac_check($svc->listing($parent)['summary']['remainingInviteCount']===5,'draft does not consume slot');
+$input=['draftId'=>$d['draftId'],'name'=>'隔离账号甲','password'=>'TrialAccount_123','confirmPassword'=>'TrialAccount_123','rewardRate'=>0,'planCode'=>'TRIAL'];
+ac_invalid(fn()=>$svc->register($parent,array_merge($input,['confirmPassword'=>'different'])),'confirmation mismatch rejected');
+ac_invalid(fn()=>$svc->register($parent,array_merge($input,['rewardRate'=>1])),'rate cannot exceed parent');
+ac_reject(fn()=>$svc->register($parent,array_merge($input,['planCode'=>'STANDARD'])),'PAID_REGISTRATION_UNAVAILABLE','paid flow cannot report false success');
+$a=$svc->register($parent,$input);$aid=$a['id'];
+ac_check($a['account']===$d['account']&&preg_match('/^cc\d{3,20}@qq\.com$/D',$a['account'])===1,'registered identity matches reviewed assigned login');
+ac_check($svc->register($parent,$input)===$a,'lost registration response returns same identity');
+ac_reject(fn()=>$svc->register($parent,array_merge($input,['name'=>'other'])),'INVITE_ACCOUNT_DRAFT_REQUEST_MISMATCH','consumed draft rejects changed name');
+ac_reject(fn()=>$svc->register($parent,array_merge($input,['password'=>'Changed_123','confirmPassword'=>'Changed_123'])),'INVITE_ACCOUNT_DRAFT_REQUEST_MISMATCH','consumed draft rejects changed password');
+ac_check(!str_contains(json_encode($root->read()),'TrialAccount_123'),'plaintext password absent from all persisted state');
+ac_check(!str_contains(json_encode($a),'password')&&!str_contains(json_encode($svc->listing($parent)),'password'),'identity and list hide password hashes');
+$da=$svc->draft($parent);$b=$svc->register($parent,array_merge($input,['draftId'=>$da['draftId'],'name'=>'隔离账号乙']));$bid=$b['id'];
+ac_reject(fn()=>$svc->register($aid,array_merge($input,['draftId'=>$da['draftId']])),'INVITE_ACCOUNT_DRAFT_NOT_FOUND','draft inaccessible to another authenticated account');
+ac_check($svc->listing($parent)['summary']['remainingInviteCount']===3,'two real registrations consume two slots');
+ac_check(count($svc->organization($parent)['items'])===2&&$svc->organization($aid)['total']===0,'organization scoped to descendants');
+$la=ac_login($auth,$a['account'],'TrialAccount_123','a');$lb=ac_login($auth,$b['account'],'TrialAccount_123','b');$ta=$la['data']['token'];$tb=$lb['data']['token'];
+ac_check($la['status']===200&&$lb['status']===200&&$auth->session($ta)['accountId']===$aid,'independent identities really authenticate');
+ac_check(count($auth->devices($ta)['data'])===1&&count($auth->devices($parentToken)['data'])===1,'device lists do not cross accounts');
+$device=$auth->devices($tb)['data'][0]['sessionId'];ac_check($auth->removeDevice($ta,$device)['status']===404,'guessed other device cannot be removed');
+$sa=new AccountStore($root,$aid);$sb=new AccountStore($root,$bid);$sp=new AccountStore($root,$parent);
+ac_check(count($sa->read()['salespersons'])===1&&count($sp->read()['salespersons'])===9,'new account starts without copying demo salespersons');
+$sa->update(function($s){$s['salespersons'][]=['id'=>'person-a','name'=>'甲专属','kind'=>'SALESPERSON','version'=>1];$s['issueSettings']['macau']='11:22';$s['playTemplate']=['marker'=>'A'];$s['sessions']=['evil'=>'ignored'];$s['issueCatalog']=[];return $s;});
+ac_check(count($sa->read()['salespersons'])===2&&count($sb->read()['salespersons'])===1&&count($sp->read()['salespersons'])===9,'salesperson writes stay inside account partition');
+ac_check($sa->read()['issueSettings']['macau']==='11:22'&&$sb->read()['issueSettings']['macau']==='17:30','personal opening settings isolated');
+ac_check($sb->read()['playTemplate']===[]&&$sa->read()['playTemplate']['marker']==='A','templates isolated');
+ac_check(!isset($root->read()['sessions']['evil'])&&$root->read()['issueCatalog']===$base['issueCatalog'],'business projection cannot overwrite sessions or shared issues');
+$before=$root->read();try{$sa->update(function($s){$s['orders'][]=['id'=>'rollback'];throw new RuntimeException('test rollback');});}catch(RuntimeException){}
+ac_check($before===$root->read(),'exception rolls back whole root transaction');
+$qa=new QuickTaskService($sa);$qb=new QuickTaskService($sb);$issue=IssueCatalog::current($sa->read(),'MACAU')['issueNumber'];
+$task=['taskId'=>'same-task-identifier','rawText'=>'特码 01 各10','salespersonId'=>'manager','sourceLotteryCode'=>'MACAU','sourceIssueNumber'=>$issue];
+$qa->enqueue($aid,$task);$qb->enqueue($bid,array_merge($task,['rawText'=>'特码 02 各20']));$worker=new AccountWorker($root);for($i=0;$i<3;$i++)$worker->tick();
+ac_check($qa->detail($aid,$task['taskId'])['status']==='SUCCESS'&&$qb->detail($bid,$task['taskId'])['status']==='SUCCESS','background worker advances every account partition');
+$oa=$sa->read()['orders'][0];$ob=$sb->read()['orders'][0];
+ac_check($oa['totalAmount']==='10.00'&&$ob['totalAmount']==='20.00'&&$oa['id']!==$ob['id'],'same task ID in two accounts creates independent correct orders');
+ac_check($sp->read()['orders']===[],'child task never writes primary ledger');
+try{OrderLedger::find($sa->read(),$aid,$ob['id']);throw new RuntimeException('Cross account order accessible');}catch(app\support\QuickParseException $e){ac_check($e->getCode()===404,'guessed order from another partition not found');}
+ac_check($qa->listing($bid,null)===[],'owner filter retained inside partition');
+$changed=$auth->changePassword($ta,['currentPassword'=>'TrialAccount_123','newPassword'=>'ChangedAccount_123'],'a');
+ac_check($changed['status']===200&&$auth->session($ta)===null,'password change revokes own session');
+ac_check($auth->session($tb)!==null&&$auth->session($parentToken)!==null,'password change leaves other identities authenticated');
+ac_check(ac_login($auth,$a['account'],'TrialAccount_123','old-a')['status']===401&&ac_login($auth,$a['account'],'ChangedAccount_123','new-a')['status']===200,'new password stored on correct identity');
+$qa->enqueue($aid,array_merge($task,['taskId'=>'disabled-task-identifier']));$aCurrent=AccountDirectory::find($root->read(),$aid);
+$svc->adminStatus('admin',$aid,['revision'=>$aCurrent['revision'],'status'=>'DISABLED']);
+ac_check(ac_login($auth,$a['account'],'ChangedAccount_123','disabled-a')['status']===401,'disabled identity cannot login');
+ac_reject(fn()=>$sa->update(fn($s)=>$s),'ACCOUNT_DISABLED','disabled account cannot write business state');
+$worker->tick();ac_check($qa->detail($aid,'disabled-task-identifier')['status']==='FAILED'&&count($sa->read()['orders'])===1,'disabled account queued work fails without extra order');
+$aCurrent=AccountDirectory::find($root->read(),$aid);$svc->adminStatus('admin',$aid,['revision'=>$aCurrent['revision'],'status'=>'ACTIVE']);
+$relogin=ac_login($auth,$a['account'],'ChangedAccount_123','enabled-a');ac_check($relogin['status']===200,'enabled account requires fresh login');
+$root->update(function($s)use($aid){$s['accounts'][$aid]['expiresAt']=date(DATE_ATOM,time()-1);return $s;});
+ac_check($auth->session($relogin['data']['token'])['trialExpired']===true&&count($sa->read()['orders'])===1,'expired account can authenticate and read its history');
+ac_reject(fn()=>$sa->update(fn($s)=>$s),'MEMBERSHIP_EXPIRED','expired account cannot mutate business state');
+ac_reject(fn()=>$svc->draft($aid),'MEMBERSHIP_EXPIRED','expired account cannot create invites');
+ac_check($svc->listing($parent,['status'=>'expired'])['items'][0]['id']===$aid,'expiry filters reflect authoritative clock');
+$ann=new AnnouncementService($root);$admin=['kind'=>'admin','id'=>'admin@example.test','roles'=>['SUPER_ADMIN'],'session'=>'admin'];
+$recipients=$ann->recipients($admin,['parent'=>'user:'.$parent]);ac_check(count($recipients['items'])===3,'announcement directory includes real parent and children');
+$notice=$ann->save($admin,null,['title'=>'定向账号','body'=>'只给乙','audience'=>'SELECTED','recipients'=>['user:'.$bid],'startsAt'=>gmdate('Y-m-d\TH:i:s\Z',time()-60)],'account-notice');$ann->transition($admin,$notice['item']['id'],'publish',['revision'=>1],'account-publish');
+ac_check($ann->listing(['kind'=>'user','id'=>$bid,'session'=>'b'],[])['total']===1&&$ann->listing(['kind'=>'user','id'=>$aid,'session'=>'a'],[])['total']===0,'announcement recipient isolation uses registered account IDs');
+ac_reject(fn()=>$svc->change($aid,$bid,'remark',['revision'=>1,'remark'=>'attack']),'MEMBERSHIP_EXPIRED','expired account invitation write denied');
+ac_reject(fn()=>$svc->change($bid,$aid,'remark',['revision'=>1,'remark'=>'attack']),'INVITE_NOT_FOUND','siblings cannot edit one another');
+$childDraft=$svc->draft($bid);$child=$svc->register($bid,array_merge($input,['draftId'=>$childDraft['draftId'],'name'=>'孙级账号']));
+ac_check($svc->organization($parent)['total']===3&&$svc->organization($bid)['total']===1,'organization includes descendants only once');
+$deepLimits=$svc->listing($child['id'])['summary'];ac_check(!$deepLimits['canCreateTrialAccount']&&$deepLimits['paidRegistrationAvailable'],'configured depth disallows free accounts while retaining paid registration');
+$deepDraft=$svc->draft($child['id']);ac_reject(fn()=>$svc->register($child['id'],array_merge($input,['draftId'=>$deepDraft['draftId'],'name'=>'超深试用'])),'PAID_REGISTRATION_UNAVAILABLE','configured depth rejects free registration before account creation');
+ac_reject(fn()=>$svc->change($parent,$bid,'delete',['revision'=>1]),'ACCOUNT_HAS_CHILDREN','cannot orphan active descendants');
+$svc->change($bid,$child['id'],'delete',['revision'=>1]);$svc->change($parent,$bid,'delete',['revision'=>1]);
+ac_check($auth->session($tb)===null&&$svc->listing($parent)['summary']['remainingInviteCount']===4,'trial deletion revokes login and restores parent slot');
+ac_check(count($sb->read()['orders'])===1,'trial deletion preserves historical business state');
+ac_check(!in_array('user:'.$bid,array_column($ann->recipients($admin,[])['items'],'id'),true),'deleted identities removed from future announcement directory');
+$old=$svc->draft($parent);$root->update(function($s)use($old){$s['inviteDrafts'][$old['draftId']]['expiresAt']=date(DATE_ATOM,time()-1);return $s;});
+ac_reject(fn()=>$svc->register($parent,array_merge($input,['draftId'=>$old['draftId']])),'INVITE_ACCOUNT_DRAFT_EXPIRED','expired draft cannot create login');
+ac_check($svc->draft($parent)['draftId']!==$old['draftId'],'new draft after expiry gets fresh reservation');
+putenv('DEMO_INVITE_LIMIT=1');$fullDraft=$svc->draft($parent);ac_reject(fn()=>$svc->register($parent,array_merge($input,['draftId'=>$fullDraft['draftId']])),'INVITE_LIMIT_REACHED','free registration quota checked against live retained trial accounts');putenv('DEMO_INVITE_LIMIT=5');
+ac_check($root->read()['members']===$base['members'],'finance sample members never implicitly receive login passwords');
+echo "PASSED $passed account organization assertions. Fixture: ".basename($path)."\n";

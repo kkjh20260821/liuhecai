@@ -1,0 +1,112 @@
+.membership-renewal-overlay{position:fixed;inset:0;z-index:1850;display:grid;place-items:center;padding:20px 16px;background:#0f172a7a;backdrop-filter:blur(4px)}
+.membership-renewal-dialog{position:relative;display:flex;flex-direction:column;box-sizing:border-box;width:min(820px,100%);max-height:calc(100dvh - 40px);min-width:0;overflow:hidden;color:#27364b;background:#fff;border:1px solid #ffffffb8;border-radius:20px;box-shadow:0 28px 80px #0f172a45;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:12px;line-height:normal}
+.membership-renewal-dialog *{box-sizing:border-box}
+.membership-renewal-dialog button{font:inherit;cursor:pointer}
+.membership-renewal-dialog button:disabled{cursor:not-allowed;opacity:.6}
+.membership-renewal-dialog button:focus-visible{outline:2px solid #2869d6;outline-offset:2px}
+.membership-renewal-scroll{flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;padding:26px 28px 20px;scrollbar-color:#c3cfde transparent;scrollbar-width:thin}
+.membership-renewal-close{position:absolute;top:18px;right:20px;z-index:2;width:32px;height:32px;padding:0;color:#8390a0;background:#fff;border:0;border-radius:9px;font-size:23px!important;line-height:1}
+.membership-renewal-close:hover{color:#27364c;background:#f1f4f8}
+.membership-renewal-heading{display:flex;align-items:center;gap:13px;padding-right:34px}
+.membership-renewal-heading>i{display:grid;flex:0 0 42px;place-items:center;height:42px;color:#fff;background:linear-gradient(135deg,#245fc4,#3888df);border-radius:12px;box-shadow:0 8px 18px #2563c433;font-size:19px;font-weight:800;font-style:normal}
+.membership-renewal-heading>div{min-width:0}
+.membership-renewal-heading small{display:block;color:#3778cf;font-size:10px;font-weight:800;letter-spacing:1.5px}
+.membership-renewal-heading h2{margin:3px 0 2px;color:#1d2b3e;font-size:20px;font-weight:750}
+.membership-renewal-heading p{margin:0;color:#8290a2;font-size:12px;line-height:1.5}
+.membership-renewal-preview{margin:16px 0 0;padding:9px 12px;color:#7a653b;background:#fffbef;border:1px solid #f0e6c8;border-radius:9px;font-size:11px;line-height:1.5}
+.membership-renewal-loading{padding:55px 15px;color:#8290a2;text-align:center}
+.membership-account-overview{display:grid;grid-template-columns:1.25fr .8fr 1.35fr 1fr;gap:0;margin-top:16px;padding:14px 4px;background:#f8fafc;border:1px solid #e4eaf1;border-radius:13px}
+.membership-account-overview>div{min-width:0;padding:0 14px;border-right:1px solid #e4e9ef}
+.membership-account-overview>div:last-child{border-right:0}
+.membership-account-overview span,.membership-account-overview strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.membership-account-overview span{margin-bottom:5px;color:#8592a3;font-size:11px}
+.membership-account-overview strong{color:#27364b;font-size:13px}
+.membership-account-overview>div:last-child strong{color:#196c57}
+.membership-renewal-payer{margin:8px 0 0;color:#8190a2;font-size:10px;overflow-wrap:anywhere}
+.membership-section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:21px 1px 11px}
+.membership-section-title>div{min-width:0}
+.membership-section-title strong,.membership-section-title small{display:block}
+.membership-section-title strong{color:#26364b;font-size:14px}
+.membership-section-title small{margin-top:3px;color:#8a96a6;font-size:11px;line-height:1.5}
+.membership-section-title em{flex:none;max-width:100px;padding:5px 9px;color:#376aab;background:#eef4fc;border-radius:12px;font-size:10px;font-style:normal;font-weight:700}
+.membership-plan-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.membership-plan-card{position:relative;min-width:0;padding:14px 15px 30px;overflow:hidden;color:inherit;background:#fff;border:1px solid #dfe6ee;border-radius:13px;text-align:left;transition:border-color .16s,box-shadow .16s}
+.membership-plan-card:hover{border-color:#a9c5ea;box-shadow:0 8px 20px #245ba517}
+.membership-plan-card.selected{background:linear-gradient(145deg,#f4f8ff,#fff);border-color:#3778d3;box-shadow:0 0 0 2px #3778d31a,0 10px 24px #245ba51a}
+.membership-plan-card>header{display:flex;align-items:center;gap:9px;min-width:0}
+.membership-plan-card>header>i{display:grid;flex:0 0 30px;place-items:center;height:30px;color:#3b70ba;background:#edf4fd;border-radius:9px;font-size:10px;font-style:normal;font-weight:800}
+.membership-plan-card.selected>header>i{color:#fff;background:#3477d2}
+.membership-plan-card>header>strong{min-width:0;overflow:hidden;color:#26364b;font-size:14px;text-overflow:ellipsis;white-space:nowrap}
+.membership-plan-card>header>b{margin-left:auto;color:#215fae;font-size:18px;white-space:nowrap}
+.membership-plan-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px;padding:9px 0;border-top:1px solid #edf1f5;border-bottom:1px solid #edf1f5}
+.membership-plan-metrics>span{min-width:0;border-right:1px solid #edf1f5;text-align:center}
+.membership-plan-metrics>span:last-child{border-right:0}
+.membership-plan-metrics b,.membership-plan-metrics small{display:block}
+.membership-plan-metrics b{color:#34445a;font-size:14px;overflow-wrap:anywhere}
+.membership-plan-metrics small{margin-top:2px;color:#929dac;font-size:10px}
+.membership-plan-features{display:flex;flex-wrap:wrap;align-content:flex-start;gap:4px;min-height:42px;margin-top:9px}
+.membership-plan-features span{padding:3px 6px;color:#5e718a;background:#f3f6f9;border-radius:5px;font-size:10px;overflow-wrap:anywhere}
+.membership-plan-card>em{position:absolute;right:12px;bottom:10px;color:#7b8a9e;font-size:10px;font-style:normal;font-weight:700}
+.membership-plan-card.selected>em{color:#286ac4}
+.membership-select-hint,.membership-renewal-unavailable{margin:14px 0 0;padding:11px 13px;color:#8390a1;background:#fafbfd;border:1px dashed #dce3eb;border-radius:10px;font-size:11px;line-height:1.6}
+.membership-checkout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(250px,.9fr);gap:10px;margin-top:14px}
+.membership-benefit-detail,.membership-quote-summary{min-width:0;margin:0;padding:15px 16px;background:#fafbfd;border:1px solid #e2e8ef;border-radius:13px}
+.membership-benefit-detail>header,.membership-quote-summary>header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.membership-benefit-detail>header span,.membership-benefit-detail>header strong{display:block}
+.membership-benefit-detail>header span,.membership-quote-summary>header span{color:#8b97a7;font-size:10px}
+.membership-benefit-detail>header strong{margin-top:3px;color:#25364c;font-size:15px}
+.membership-benefit-detail>header>b{flex:none;padding:5px 9px;color:#2869bf;background:#eaf3ff;border-radius:10px;font-size:10px}
+.membership-benefit-detail dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0 0}
+.membership-benefit-detail dl>div{min-width:0;padding:9px;background:#fff;border-radius:8px}
+.membership-benefit-detail dt{color:#929dac;font-size:10px}
+.membership-benefit-detail dd{margin:4px 0 0;color:#33465e;font-size:11px;font-weight:750;line-height:1.5;overflow-wrap:anywhere}
+.membership-all-features{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}
+.membership-all-features span{display:flex;align-items:center;gap:4px;padding:4px 7px;color:#536c89;background:#f3f8fd;border:1px solid #dce8f5;border-radius:6px;font-size:10px;overflow-wrap:anywhere}
+.membership-all-features i{color:#2671ca;font-style:normal;font-weight:900}
+.membership-quote-summary{background:#f6f9fc}
+.membership-quote-summary>header{margin-bottom:8px}
+.membership-quote-summary>header strong{color:#5d718b;font-size:10px}
+.membership-quote-summary>p:not(.membership-quote-loading){display:flex;justify-content:space-between;gap:10px;margin:0;padding:6px 0;color:#69788b;border-bottom:1px solid #e7ecf2;font-size:11px;line-height:1.5}
+.membership-quote-summary p strong{flex:none;color:#35465c}
+.membership-quote-summary p strong.rebate{color:#21836a}
+.membership-quote-summary>p.membership-net-cost{padding-top:9px;border-bottom:0}
+.membership-net-cost>span{color:#26374c;font-weight:750}
+.membership-net-cost>strong{color:#1e5fb5!important;font-size:16px}
+.membership-wallet-status{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px;padding:7px 9px;color:#427463;background:#eaf7f2;border-radius:7px;font-size:10px}
+.membership-wallet-status b{color:#19765d}
+.membership-quote-summary.insufficient .membership-wallet-status{color:#9a5555;background:#fff0f0}
+.membership-quote-summary.insufficient .membership-wallet-status b{color:#b63f45}
+.membership-quote-summary>small{display:block;margin-top:7px;color:#8692a2;font-size:10px;line-height:1.5}
+.membership-quote-loading{margin:25px 0;padding:15px 0;color:#8290a2;font-size:12px;text-align:center;line-height:1.5}
+.membership-renewal-error{display:flex;align-items:flex-start;flex-wrap:wrap;gap:9px;margin:15px 0;padding:12px;color:#a34742;background:#fff5f3;border:1px solid #f0d8d3;border-radius:9px;font-size:11px;line-height:1.6;overflow-wrap:anywhere}
+.membership-renewal-error button{padding:4px 9px;color:#983f39;background:#fff;border:1px solid #e5c4be;border-radius:6px;font-size:11px}
+.membership-quote-policy{margin:12px 0 0;color:#8190a2;font-size:10px;line-height:1.6;overflow-wrap:anywhere}
+.membership-catalog-reference{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin-top:16px;padding-top:12px;color:#8995a5;border-top:1px solid #edf0f4;font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.membership-catalog-reference button{margin-left:auto;padding:4px 8px;color:#3f6fae;background:#f5f8fc;border:1px solid #dce5f1;border-radius:6px;font-size:10px}
+.membership-renewal-footer{display:flex;flex-shrink:0;justify-content:flex-end;gap:10px;padding:14px 28px 18px;background:#fff;border-top:1px solid #e7ebf0}
+.membership-renewal-footer button{min-width:92px;min-height:38px;padding:8px 20px;color:#63738a;background:#fff;border:1px solid #dfe5ed;border-radius:9px;font-size:12px}
+.membership-renewal-footer .membership-payment-unavailable{min-width:190px;color:#fff;background:#286ccb;border-color:#286ccb;box-shadow:0 7px 16px #286ccb2e}
+.membership-renewal-footer .membership-payment-unavailable:disabled{color:#e7ebf2;background:#9aa7b8;border-color:#9aa7b8;box-shadow:none}
+.membership-renewal-success{margin-top:18px;padding:17px 18px;background:#f1fbf5;border:1px solid #cde9d7;border-radius:13px;color:#285a3b}
+.membership-renewal-success h3{margin:0 0 6px;font-size:17px}
+.membership-renewal-success p{margin:5px 0;color:#587365;line-height:1.55}
+.membership-renewal-success dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin:13px 0}
+.membership-renewal-success dt{color:#7a9282;font-size:11px}
+.membership-renewal-success dd{margin:3px 0 0;font-weight:750}
+.history-wallet-purchase{display:inline-flex;margin-left:6px;padding:2px 6px;color:#285aa0;background:#edf4ff;border:1px solid #d7e5f7;border-radius:999px;font-size:10px;white-space:nowrap}
+.history-action,.history-plan-price{display:block;margin-top:3px;color:#8793a2;font-size:10px;white-space:nowrap}
+@media(max-width:760px){
+  .membership-renewal-overlay{padding:10px}
+  .membership-renewal-dialog{width:100%;max-height:calc(100dvh - 20px)}
+  .membership-renewal-scroll{padding:20px 16px 16px}
+  .membership-renewal-close{top:14px;right:12px}
+  .membership-account-overview{grid-template-columns:repeat(2,minmax(0,1fr));padding:6px 4px}
+  .membership-account-overview>div{padding:8px 12px;border-right:0}
+  .membership-account-overview strong{white-space:normal;overflow-wrap:anywhere}
+  .membership-plan-options,.membership-checkout{grid-template-columns:minmax(0,1fr)}
+  .membership-section-title em{max-width:82px}
+  .membership-plan-card>header>b{font-size:17px}
+  .membership-renewal-footer{padding:12px 16px 16px}
+  .membership-renewal-footer .membership-payment-unavailable{min-width:0}
+}
+@media(prefers-reduced-motion:reduce){.membership-plan-card{transition:none}}

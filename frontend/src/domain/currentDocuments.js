@@ -1,0 +1,8 @@
+export const documentCategories=[['NORMAL','正常单','normal'],['REVIEW','黄色待复核','review'],['ERROR','错误单','errors'],['SYSTEM_FAILURE','系统异常','systemFailures'],['UNRECOGNIZED','未识别为投注','unrecognized']]
+const integer=v=>Number.isSafeInteger(v)&&v>=0
+export function currentDocumentRun(value,market){
+ if(!value||!['NOT_STARTED','RUNNING','FAILED','COMPLETED'].includes(value.status)||value.status!=='NOT_STARTED'&&(typeof value.id!=='string'||value.lotteryCode!==market||!integer(value.revision)||typeof value.stale!=='boolean'||!value.progress||!integer(value.progress.completed)||!integer(value.progress.total)||value.progress.completed>value.progress.total))throw Error('原单统计任务回执不完整')
+ if(value.status==='COMPLETED'){const r=value.result;if(!r||!['sourceDocuments','uniqueDocuments','duplicatesRemoved','excludedManualOrders'].every(k=>integer(r[k]))||r.sourceDocuments-r.uniqueDocuments!==r.duplicatesRemoved||!r.quality||documentCategories.some(([, ,key])=>!integer(r.quality[key]))||documentCategories.reduce((sum,[,,key])=>sum+r.quality[key],0)!==r.uniqueDocuments||!Array.isArray(r.periods)||r.scope?.mutatesOrders!==false||value.progress.completed!==value.progress.total)throw Error('原单统计结果计数不一致')}
+ return value
+}
+export function currentDocumentPage(value){if(!value||!Array.isArray(value.documents)||!integer(value.total)||!integer(value.page)||value.page<1||value.pageSize!==20||value.documents.length>20||value.documents.some(d=>typeof d.id!=='string'||typeof d.rawText!=='string'||!integer(d.sourceCount)||d.sourceCount<1||!documentCategories.some(([code])=>code===d.quality?.category)||!Array.isArray(d.plays)||!Array.isArray(d.reasons)))throw Error('原文明细回执不完整');return value}

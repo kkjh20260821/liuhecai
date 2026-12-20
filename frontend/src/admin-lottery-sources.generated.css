@@ -1,0 +1,81 @@
+/* Generated source-dialog layout; local changes belong in admin-lottery-sources.css. */
+.dfh-lottery-sources .source-entry{cursor:pointer}
+.dfh-lottery-sources .source-entry:focus-visible{outline-offset:3px;outline:3px solid #4699eb}
+.dfh-lottery-sources .source-dialog{color:#263c53;background:#f6f8fb;border:1px solid #dce5ee;border-radius:18px;width:min(980px,94vw);max-height:90vh;padding:0;box-shadow:0 24px 90px #10243a40}
+.dfh-lottery-sources .source-dialog::backdrop{background:#14253e70}
+.dfh-lottery-sources .source-panel{padding:26px}
+.dfh-lottery-sources .source-header,.dfh-lottery-sources .source-toolbar,.dfh-lottery-sources .source-history>header{justify-content:space-between;align-items:center;gap:16px;display:flex}
+.dfh-lottery-sources .source-header h2{margin:6px 0;font-size:23px}
+.dfh-lottery-sources .source-header p,.dfh-lottery-sources .source-header small{color:#7b8da1}
+.dfh-lottery-sources .source-header p{font-size:13px}
+.dfh-lottery-sources .source-panel button{color:#2469ae;cursor:pointer;background:#fff;border:1px solid #cfdeec;border-radius:8px;padding:8px 13px;font-size:13px}
+.dfh-lottery-sources .source-panel button:disabled{opacity:.45;cursor:not-allowed}
+.dfh-lottery-sources .source-header>button{padding:1px 12px;font-size:24px}
+.dfh-lottery-sources .source-toolbar{margin:20px 0 14px;font-size:14px}
+.dfh-lottery-sources .source-toolbar small{color:#8092a7;margin-top:5px;display:block}
+.dfh-lottery-sources .source-toolbar>button,.dfh-lottery-sources .source-editor footer button:last-child{color:#fff;background:#2276cc;border-color:#2276cc}
+.dfh-lottery-sources .source-list{grid-template-columns:1fr 1fr;gap:12px;display:grid}
+.dfh-lottery-sources .source-row{background:#fff;border:1px solid #dae4ef;border-radius:12px;min-width:0;padding:16px}
+.dfh-lottery-sources .source-row.disabled{background:#f8fafc}
+.dfh-lottery-sources .source-row-title{align-items:flex-start;gap:10px;display:flex}
+.dfh-lottery-sources .source-row-title>div{min-width:0}
+.dfh-lottery-sources .source-rank{color:#2875c5;background:#eaf3ff;border-radius:9px;place-items:center;min-width:32px;height:32px;font-weight:700;display:grid}
+.dfh-lottery-sources .source-row h3{margin:1px 0 8px;font-size:15px}
+.dfh-lottery-sources .source-row h3 small{color:#217a63;background:#e7f6f0;border-radius:5px;margin-left:5px;padding:3px 7px;font-size:11px}
+.dfh-lottery-sources .source-row.disabled h3 small{color:#7e8b9b;background:#eaeef3}
+.dfh-lottery-sources .source-row p{color:#8293a5;overflow-wrap:anywhere;margin:0;font-size:12px}
+.dfh-lottery-sources .source-meta{color:#788ba1;flex-wrap:wrap;gap:6px;margin:14px 0;font-size:11px;display:flex}
+.dfh-lottery-sources .source-meta span{background:#f1f5f9;border-radius:5px;padding:4px 6px}
+.dfh-lottery-sources .source-actions{gap:8px;display:flex}
+.dfh-lottery-sources .source-editor,.dfh-lottery-sources .source-result{background:#fff;border:1px solid #cee0f3;border-radius:12px;margin-top:18px;padding:20px}
+.dfh-lottery-sources .source-editor h3,.dfh-lottery-sources .source-result h3,.dfh-lottery-sources .source-history h3{margin:0 0 14px;font-size:15px}
+.dfh-lottery-sources .source-fields{grid-template-columns:1fr 1fr;gap:15px;display:grid}
+.dfh-lottery-sources .source-fields label{flex-direction:column;gap:7px;font-size:13px;display:flex}
+.dfh-lottery-sources .source-fields input:not([type=checkbox]),.dfh-lottery-sources .source-fields select{box-sizing:border-box;width:100%;font:inherit;color:#314860;background:#fff;border:1px solid #d6e1ee;border-radius:7px;padding:10px}
+.dfh-lottery-sources .source-fields small{color:#7c8b9d;font-size:11px}
+.dfh-lottery-sources .source-fields .source-url{grid-column:1/-1}
+.dfh-lottery-sources .source-fields .source-enabled{flex-direction:row;align-items:center}
+.dfh-lottery-sources .source-editor footer{justify-content:flex-end;gap:10px;margin-top:15px;display:flex}
+.dfh-lottery-sources .source-presets{color:#8190a0;align-items:center;gap:8px;margin-bottom:15px;font-size:12px;display:flex}
+.dfh-lottery-sources .source-note{color:#7d8b9c;font-size:12px;line-height:1.7}
+.dfh-lottery-sources .source-error,.dfh-lottery-sources .source-notice{overflow-wrap:anywhere;border-radius:8px;padding:10px 14px;font-size:13px}
+.dfh-lottery-sources .source-error{color:#b13a37;background:#fff0ed}
+.dfh-lottery-sources .source-notice{color:#19785c;background:#e7f6ee}
+.dfh-lottery-sources .source-result p{color:#647b91;font-size:13px}
+.dfh-lottery-sources .source-result-grid{grid-template-columns:repeat(3,1fr);gap:12px;display:grid}
+.dfh-lottery-sources .source-result-grid span{color:#7c8b9b;font-size:12px}
+.dfh-lottery-sources .source-result-grid b{color:#2b4560;margin-top:7px;font-size:17px;display:block}
+.dfh-lottery-sources .source-test-balls{gap:9px;margin-top:17px;display:flex}
+.dfh-lottery-sources .source-test-balls i{color:#fff;border-radius:50%;place-items:center;width:32px;height:32px;font-size:14px;font-style:normal;font-weight:700;display:grid}
+.dfh-lottery-sources .source-test-balls i:last-child{margin-left:14px}
+.dfh-lottery-sources .source-history{margin-top:24px}
+.dfh-lottery-sources .source-history h3{margin:0}
+.dfh-lottery-sources .source-history-scroll{max-height:300px;margin-top:12px;overflow:auto}
+.dfh-lottery-sources .source-history table{border-collapse:collapse;background:#fff;width:100%;font-size:12px}
+.dfh-lottery-sources .source-history th,.dfh-lottery-sources .source-history td{text-align:left;vertical-align:top;border-bottom:1px solid #e8edf3;padding:12px}
+.dfh-lottery-sources .source-history th{color:#8190a3;font-weight:500}
+.dfh-lottery-sources .source-history td small{color:#8593a4;overflow-wrap:anywhere;max-width:380px;margin-top:6px;display:block}
+.dfh-lottery-sources .source-log-state{color:#47835f;font-weight:600}
+.dfh-lottery-sources .source-log-state.error,.dfh-lottery-sources .source-log-state.conflict{color:#b8403c}
+.dfh-lottery-sources .source-log-state.stale,.dfh-lottery-sources .source-log-state.incomplete{color:#ae7c25}
+.dfh-lottery-sources .source-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f5f9;border-radius:8px;padding:12px;font-size:11px}
+.dfh-lottery-sources .source-panel summary{cursor:pointer;color:#4180b9;margin-top:8px;font-size:12px}
+@media (width<=650px){.dfh-lottery-sources .source-panel{padding:17px}}
+@media (width<=650px){.dfh-lottery-sources .source-list,.dfh-lottery-sources .source-fields{grid-template-columns:1fr}}
+@media (width<=650px){.dfh-lottery-sources .source-result-grid{grid-template-columns:1fr 1fr}}
+@media (width<=650px){.dfh-lottery-sources .source-toolbar{align-items:flex-start}}
+@media (width<=650px){.dfh-lottery-sources .source-row h3 small{display:inline-block}}
+.dfh-lottery-sources .source-overview>em{align-items:center;gap:5px;display:flex}
+.dfh-lottery-sources .source-overview>em i{background:#13a77d;border-radius:50%;width:5px;height:5px}
+.dfh-lottery-sources .source-balls{justify-content:flex-end;align-items:center;gap:8px;display:flex}
+.dfh-lottery-sources .source-balls>span{justify-items:center;gap:4px;display:grid}
+.dfh-lottery-sources .source-balls i,.dfh-lottery-sources .result-ball{color:#fff;font-variant-numeric:tabular-nums;border-radius:50%;place-items:center;font-style:normal;font-weight:800;display:grid}
+.dfh-lottery-sources .source-balls i{width:31px;height:31px;font-size:11px;box-shadow:inset 0 -2px 4px #0002,0 3px 7px #18365518}
+.dfh-lottery-sources .source-balls small{color:#8495a6;font-size:9px}
+.dfh-lottery-sources .source-balls>em{color:#9aa8b6;font-size:12px;font-style:normal}
+.dfh-lottery-sources .ball-red{background:linear-gradient(145deg,#ff777c,#e94a52)}
+.dfh-lottery-sources .ball-blue{background:linear-gradient(145deg,#5a9bea,#3172c8)}
+.dfh-lottery-sources .ball-green{background:linear-gradient(145deg,#32ca7a,#12a85f)}
+@media (width<=820px){.dfh-lottery-sources .source-balls{justify-content:flex-start}}
+@media (width<=520px){.dfh-lottery-sources .source-balls{gap:5px}}
+@media (width<=520px){.dfh-lottery-sources .source-balls i{width:28px;height:28px}}

@@ -1,0 +1,11 @@
+# 声明合计的计算与核对契约
+
+2026-11-27，编码前记录。26条源端preview/trace保存在quick-declared-total-live、quick-declared-total-followup-live、quick-declared-total-boundaries-live-20261127.json，路径docs/evidence。独立观察槽仅试算、finally退出，没有源端任务、订单或配置写入。
+
+已确认：合计/总计、可选中英文冒号及元后缀都不会生成投注条目；preview保留实际明细金额，即使声明不匹配仍HTTP200。trace把声明附给最近的金额子句，包含amount、source和checks（kind、scope、calculatedAmount、matched）。声明不匹配时子句可仍CONFIRMED，但整单AMBIGUOUS并带DECLARED_TOTAL_MISMATCH警告，不能用子句状态替代保存门禁。后面的正确总计不会抹掉前面已失败的检查。
+
+单一末尾声明通常检查DOCUMENT；分段内联合计可检查从上一声明之后开始的SEGMENT。多个相邻内联合计保留所有checks，末个DOCUMENT可以再次检查完整明细。独立合计行与内联合计有不同范围和消费行为：只有一个独立声明时source可以包含完整“合计20”；连续独立合计行时源端可能只消费第一条，保留已捕获行为，不把它改成自行设计的多合计政策。前置合计没有前文明细时只作为标题范围，不产生检查。
+
+0.10+0.20与声明0.30按精确金额匹配，不用二进制浮点相等。0是合法声明并会与非零明细不匹配；三位小数的声明不被截断，保留成INVALID_SELECTION_GROUP，明细仍可解释但整单待核。纯合计无明细为UNSUPPORTED，词元和未绑定内容仍保留。
+
+本地实施应在同一MappedText中保存声明和原文UTF-16范围，preview与trace共享明细计划，原文合计不覆盖实际金额。原文修改必须依据整单saveable；队列最终写入遇到未匹配声明时拒绝并保持订单不变，这是本地确认门禁，源端任务最终写语义未实测。无新增可配置TOTAL_MARKER执行类别或任意条件DSL。

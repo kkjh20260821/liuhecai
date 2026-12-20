@@ -1,0 +1,83 @@
+<?php
+require __DIR__.'/bootstrap.php';require __DIR__.'/lottery-sync-fixture.php';
+use app\support\{JsonStore,LotterySyncService,AdminLotteryService,AdminLotterySources,IssueCatalog,IssueSchedule,AccountException};
+$path=dirname(__DIR__).'/runtime/verification-lottery-sync-'.bin2hex(random_bytes(6)).'.json';$store=new JsonStore($path);$now=strtotime('2026-11-26T19:00:00+08:00');$passed=0;
+function synccheck(bool $ok,string $label):void{global $passed;if(!$ok)throw new RuntimeException('FAIL '.$label);$passed++;echo "PASS $label\n";}
+function syncreject(callable $fn,int $status,string $label):void{try{$fn();}catch(AccountException $e){synccheck($e->getCode()===$status,$label);return;}catch(InvalidArgumentException){synccheck($status===422,$label);return;}throw new RuntimeException('Expected rejection '.$label);}
+$store->update(fn($s)=>lottery_sync_fixture($s,$now));$baseline=$store->read();$calls=[];$body=lottery_sync_payload();
+$worker=new LotterySyncService($store,function($url)use(&$calls,&$body){$calls[]=$url;return $body;},function()use(&$now){return $now;});
+putenv('LOTTERY_SYNC_ENABLED=false');synccheck(!$worker->tick()&&$store->read()===$baseline,'deployment disabled performs no writes or external reads');
+syncreject(fn()=>lottery_sync_mode($store,true,$now),503,'enabling auto requires deployed live worker');
+putenv('LOTTERY_SYNC_ENABLED=true');$worker->tick();$admin=new AdminLotteryService($store,function()use(&$now){return $now;});
+synccheck($admin->settings('sync-root','MACAU')['syncStatus']['workerAlive'],'real tick records live worker heartbeat without enabling markets');
+syncreject(fn()=>lottery_sync_mode($store,true,$now),422,'live worker without sources cannot enable auto');
+$main=lottery_sync_source($store);$backup=lottery_sync_source($store,'Backup',20,'MACAU','backup');
+$sources=new AdminLotterySources($store,fn()=>$body,fn()=>$now);
+syncreject(fn()=>$sources->test('sync-root','MACAU',$main['id'],'192.0.2.1'),409,'manual mode rejects external test before transport');
+$settings=lottery_sync_mode($store,true,$now);synccheck($settings['autoMode']&&$settings['automaticSynchronizationAvailable'],'existing settings PUT actually enables auto mode');
+$business=$store->read();$worker->tick();$s=$store->read();$current=$admin->current('sync-root','MACAU');
+synccheck(count($calls)===1&&str_ends_with($calls[0],'/main'),'highest priority enabled source is fetched first');
+synccheck($current['issueNumber']==='2026330'&&$current['drawnIssueNumber']==='2026329'&&count($current['winningNumbers'])===7,'accepted feed applies authoritative draw and explicit next period');
+$pinned=IssueSchedule::project($s,'MACAU',$now);$live=IssueSchedule::project($s,'MACAU');$liveCurrent=array_values(array_filter($live['items'],fn($r)=>$r['issueNumber']===$live['current']))[0];
+synccheck($pinned['current']==='2026330'&&array_values(array_filter($pinned['items'],fn($r)=>$r['issueNumber']===$pinned['current']))[0]['status']==='OPEN'&&IssueCatalog::current($s,'MACAU')['issueNumber']===$live['current']&&IssueCatalog::current($s,'MACAU')['status']===$liveCurrent['status'],'business current reads applied directory at live time; fixture opening is checked at pinned time');
+synccheck($s['lotterySources']['MACAU']['active']['sourceId']===$main['id']&&end($s['lotterySources']['MACAU']['logs'])['status']==='SYNCED','adopted source and synced log require actual successful application');
+synccheck($s['lotteryManagement']['MACAU']['managedIssues']['2026329']['resultSource']==='LOTTERY_SOURCE:'.$main['id'].':R1','new result carries actual source and revision');
+foreach(['orders','accountBusiness','salespersons','payments','walletLedger','walletBalances','issueSettings'] as $key)synccheck(($business[$key]??null)===($s[$key]??null),'automatic application preserves '.$key);
+synccheck($s['issueCatalog']['markets']['HONGKONG']===$baseline['issueCatalog']['markets']['HONGKONG'],'Macau adoption leaves Hong Kong untouched');
+$cat=$s['issueCatalog'];$config=$s['lotteryManagement'];$active=$s['lotterySources']['MACAU']['active'];$now+=31;$worker->tick();$s=$store->read();
+synccheck($s['issueCatalog']===$cat&&$s['lotteryManagement']===$config&&$s['lotterySources']['MACAU']['active']===$active,'same snapshot does not revise directory policy results or adoption time');
+synccheck(end($s['lotterySources']['MACAU']['logs'])['status']==='COMPLETE','repeat observation is complete rather than falsely claiming a new mutation');
+$older=json_decode($body,true);$older['drawnIssueNumber']='2026328';$older['drawDate']='2026-11-24';$now+=31;(new LotterySyncService($store,fn()=>json_encode($older),fn()=>$now))->tick();
+synccheck($store->read()['issueCatalog']===$cat&&end($store->read()['lotterySources']['MACAU']['logs'])['status']==='STALE','older drawn result with unchanged next number cannot roll account fallback back');
+$calls=[];$now+=31;$failover=new LotterySyncService($store,function($url)use(&$calls,$body){$calls[]=$url;if(str_ends_with($url,'/main'))throw new RuntimeException('network');return $body;},fn()=>$now);$failover->tick();$s=$store->read();
+synccheck(count($calls)===2&&str_ends_with($calls[1],'/backup')&&$s['lotterySources']['MACAU']['active']['sourceId']===$backup['id'],'transport failure falls back in source priority order');
+$now+=31;$before=$s['issueCatalog'];$bad=json_decode($body,true);$bad['numbers'][0]=49;$conflict=new LotterySyncService($store,fn()=>json_encode($bad),fn()=>$now);$conflict->tick();$s=$store->read();
+synccheck($s['issueCatalog']===$before&&end($s['lotterySources']['MACAU']['logs'])['status']==='CONFLICT','different seven-ball result cannot overwrite adopted result');
+$now+=31;$future=json_decode($body,true);$future['drawDate']='2026-11-26';$future['nextDrawDate']='2026-11-27';(new LotterySyncService($store,fn()=>json_encode($future),fn()=>$now))->tick();
+synccheck(end($store->read()['lotterySources']['MACAU']['logs'])['status']==='INCOMPLETE','today feed before configured draw time is not applied as drawn');
+$now+=31;$revoked=new LotterySyncService($store,function()use($store,$body,$now){lottery_sync_mode($store,false,$now,'MACAU','stop-during');return $body;},fn()=>$now);$revoked->tick();$s=$store->read();
+synccheck(!$s['lotteryManagement']['MACAU']['autoMode']&&$s['issueCatalog']===$before&&$s['lotterySync']['MACAU']['state']==='WAITING','switch to manual during network wait fences late application');
+$count=count($calls);$worker->tick();synccheck(count($calls)===$count,'manual worker does not perform further external reads');
+$now+=1;$worker->tick();lottery_sync_mode($store,true,$now,'MACAU','resume');$now+=31;
+$changed=new LotterySyncService($store,function()use($store,$main,$body){$store->update(function($s)use($main){$s['lotterySources']['MACAU']['sources'][$main['id']]['revision']++;return $s;});return $body;},fn()=>$now);$changed->tick();
+synccheck($store->read()['issueCatalog']===$before&&$store->read()['lotterySync']['MACAU']['state']==='WAITING','source revision change during read fences late response and stops fallback');
+$now+=31;$competing=0;$nested=new LotterySyncService($store,function()use(&$competing){$competing++;return lottery_sync_payload();},fn()=>$now);
+$outer=new LotterySyncService($store,function()use($nested,$body){$nested->tick();return $body;},fn()=>$now);$outer->tick();synccheck($competing===0,'second worker cannot fetch a market while another owns its lease');
+$now+=31;$expired=new LotterySyncService($store,function()use(&$now,$body){$now+=121;return $body;},function()use(&$now){return $now;});$expired->tick();synccheck($store->read()['lotterySync']['MACAU']['state']==='WAITING','expired network lease cannot apply its response');
+$now+=31;$worker->tick();synccheck($store->read()['lotterySync']['MACAU']['state']==='IDLE','next worker recovers expired lease and resumes polling');
+$now=strtotime('2026-11-29T12:00:00+08:00');$worker->tick();synccheck(end($store->read()['lotterySources']['MACAU']['logs'])['status']==='STALE','expired next draw cannot advance directory');
+$hkSource=lottery_sync_source($store,'Hong Kong',10,'HONGKONG','hongkong');$now=strtotime('2026-11-26T19:00:00+08:00');$worker->tick();lottery_sync_mode($store,true,$now,'HONGKONG','hk');
+(new LotterySyncService($store,fn()=>lottery_sync_payload('HONGKONG'),fn()=>$now))->tick();$s=$store->read();
+synccheck($s['issueCatalog']['markets']['HONGKONG']['current']==='2026125'&&IssueSchedule::project($s,'HONGKONG',$now)['current']==='2026124','Hong Kong future date comes from feed and account remains prior current until opening');
+synccheck(IssueSchedule::project($s,'HONGKONG',strtotime('2026-11-28T17:30:00+08:00'))['current']==='2026125','Hong Kong transitions exactly on explicit next draw date opening');
+$snapshot=$s;$admin->settings('sync-root','MACAU');$sources->listing('sync-root','MACAU');$admin->listing('sync-root','MACAU',[]);synccheck($store->read()===$snapshot,'all status and listing reads remain free of persistence mutations');
+synccheck(!LotterySyncService::status($s,'MACAU',$now+180)['workerAlive'],'stale heartbeat cannot show stopped worker as running');
+// Isolated edge states: mutate only test files, never real preview or source.
+function sync_edge(callable $setup,callable $feed,int $now):array{
+    $path=dirname(__DIR__).'/runtime/verification-lottery-sync-edge-'.bin2hex(random_bytes(5)).'.json';$store=new JsonStore($path);
+    $store->update(fn($s)=>lottery_sync_fixture($s,$now));lottery_sync_source($store);$worker=new LotterySyncService($store,$feed,fn()=>$now);$worker->tick();lottery_sync_mode($store,true,$now);
+    $store->update($setup);$before=$store->read();$worker->tick();return [$before,$store->read(),$store];
+}
+$edgeNow=strtotime('2026-11-26T22:00:00+08:00');$today=json_decode(lottery_sync_payload(),true);$today['drawnIssueNumber']='2026330';$today['drawDate']='2026-11-26';$today['nextIssueNumber']='2026331';$today['nextDrawDate']='2026-11-27';
+[$a,$b]=sync_edge(function($s){$s['issueCatalog']['markets']['MACAU']['items'][]=['issueNumber'=>'2026330','businessDate'=>'2026-11-26','drawAt'=>'2026-11-26 23:00:00','status'=>'OPEN','numbers'=>[],'special'=>null];return $s;},fn()=>json_encode($today),$edgeNow);
+synccheck($a['issueCatalog']===$b['issueCatalog']&&end($b['lotterySources']['MACAU']['logs'])['status']==='CONFLICT','actual existing draw time prevents premature result even when platform time already passed');
+[$a,$b]=sync_edge(function($s){$s['issueCatalog']['markets']['MACAU']['items'][]=['issueNumber'=>'2026330','businessDate'=>'2026-11-26','drawAt'=>'2026-11-26 18:00:00','status'=>'CLOSED','numbers'=>[],'special'=>null];return $s;},fn()=>lottery_sync_payload(),strtotime('2026-11-26T19:00:00+08:00'));
+synccheck($a['issueCatalog']===$b['issueCatalog']&&end($b['lotterySources']['MACAU']['logs'])['status']==='CONFLICT','existing next actual draw time must still be future');
+[$a,$b]=sync_edge(function($s){$s['accountBusiness']['other']['orders'][]=['issueNumber'=>'2026330','lotteryCode'=>'MACAU','status'=>'SETTLED'];return $s;},fn()=>lottery_sync_payload(),strtotime('2026-11-26T19:00:00+08:00'));
+synccheck($a['issueCatalog']===$b['issueCatalog']&&end($b['lotterySources']['MACAU']['logs'])['status']==='CONFLICT','settled next orders in another account protect a missing directory row');
+[$a,$b]=sync_edge(function($s){$s['accountBusiness']['other']['orders'][]=['issueNumber'=>'2026329','lotteryCode'=>'MACAU','status'=>'RECORDED','settledAt'=>'2026-11-26'];return $s;},fn()=>lottery_sync_payload(),strtotime('2026-11-26T19:00:00+08:00'));
+synccheck($a['issueCatalog']===$b['issueCatalog']&&end($b['lotterySources']['MACAU']['logs'])['status']==='CONFLICT','settlement timestamp protects missing drawn directory row');
+$skipped=json_decode(lottery_sync_payload(),true);$skipped['nextIssueNumber']='2026331';$skipped['nextDrawDate']='2026-11-27';
+[$a,$b]=sync_edge(function($s){
+    foreach([['2026330','2026-11-26'],['2026331','2026-11-27']] as [$number,$date])$s['issueCatalog']['markets']['MACAU']['items'][]=['issueNumber'=>$number,'businessDate'=>$date,'drawAt'=>$date.' 21:34:00','openAt'=>$date.' 17:30:00','status'=>'CLOSED','numbers'=>[],'special'=>null];
+    $s['issueCatalog']['markets']['MACAU']['current']='2026331';$s['lotteryManagement']['MACAU']['managedIssues']['2026331']=['revision'=>1,'accountOpening'=>true,'previousCurrent'=>'2026330'];return $s;
+},fn()=>json_encode($skipped),strtotime('2026-11-26T19:00:00+08:00'));
+synccheck($a['issueCatalog']===$b['issueCatalog']&&$a['lotteryManagement']===$b['lotteryManagement']&&end($b['lotterySources']['MACAU']['logs'])['status']==='STALE','same scheduled next cannot replace a known newer undrawn previous current with an older source period');
+[$a,$b]=sync_edge(function($s){$s['issueCatalog']['markets']['MACAU']['items'][]=['issueNumber'=>'2026329','businessDate'=>'2026-11-25','drawAt'=>'2026-11-25 21:34:00','status'=>'OPEN','numbers'=>[1,2,3,4,5,6],'special'=>7];return $s;},fn()=>lottery_sync_payload(),strtotime('2026-11-26T12:00:00+08:00'));
+$projected=IssueSchedule::project($b,'MACAU',strtotime('2026-11-26T12:00:00+08:00'));$prior=array_values(array_filter($projected['items'],fn($r)=>$r['issueNumber']===$projected['current']))[0];
+synccheck($projected['current']==='2026329'&&$prior['status']==='CLOSED','existing identical result closes prior account period before future next opening');
+[$a,$b,$fairStore]=sync_edge(fn($s)=>$s,fn()=>lottery_sync_payload(),strtotime('2026-11-26T19:00:00+08:00'));
+$fairNow=strtotime('2026-11-26T19:00:00+08:00');lottery_sync_source($fairStore,'HK fair',10,'HONGKONG','fair');lottery_sync_mode($fairStore,true,$fairNow,'HONGKONG','fair');
+$fairNow+=31;$markets=[];$slow=new LotterySyncService($fairStore,function($url)use(&$fairNow,&$markets){$fairNow+=40;$markets[]=$url;throw new RuntimeException('slow failed request');},function()use(&$fairNow){return $fairNow;});$slow->tick();$slow->tick();
+synccheck(count($markets)===2&&str_ends_with($markets[0],'/fair')&&str_ends_with($markets[1],'/main'),'oldest due market runs first and slow failure does not starve the other market');
+echo "PASSED $passed lottery sync assertions; ".basename($path)."\n";

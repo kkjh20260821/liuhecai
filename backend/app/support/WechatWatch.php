@@ -1,0 +1,74 @@
+<?php
+namespace app\support;
+
+/** Group observations are keyed by real room ID. Preferences survive an undiscovered room. */
+final class WechatWatch
+{
+    public static function active(array $person): bool
+    {
+        return (string)$person['id'] !== 'manager' && ($person['status'] ?? 'ACTIVE') === 'ACTIVE'
+            && trim($person['name'] ?? '') !== '';
+    }
+
+    public static function refreshOwners(array &$state): void
+    {
+        $accounts=[];
+        foreach ($state['wechatWatches'] ?? [] as $watch) $accounts[$watch['wx_account']]=true;
+        foreach (array_keys($accounts) as $wx) self::reconcile($state,(string)$wx);
+    }
+
+    public static function rotate(array &$watch): void
+    {
+        $watch['revision']++;
+        $watch['generation']=bin2hex(random_bytes(16));
+    }
+
+    public static function reconcile(array &$state, string $wx, ?int $start=null): array
+    {
+        $people=array_filter($state['salespersons'], [self::class,'active']);
+        $names=array_count_values(array_map(fn($p)=>trim($p['name']),$people));
+        $rooms=[];
+        foreach ($state['wechatGroups'] as $g) {
+            if ($g['wx_account']===$wx && !empty($g['observed']) && $g['group_name']!=='') {
+                $rooms[$g['group_name']][]=$g['group_id'];
+            }
+        }
+        $result=[];
+        foreach ($people as $p) {
+            $id=(string)$p['id']; $name=trim($p['name']);
+            $key=ParserRuleConfig::digest([$wx,$id]);
+            $ids=$rooms[$name]??[];
+            $status=$names[$name]>1 || count($ids)>1 ? 'ambiguous' : ($ids ? 'matched' : 'waiting');
+            $room=$status==='matched' ? $ids[0] : null;
+            $old=$state['wechatWatches'][$key]??null;
+            $watch=['wx_account'=>$wx,'salespersonId'=>$id,'group_name'=>$name,'group_id'=>$room,'matchStatus'=>$status]
+                + ($old??[]) + ['mode'=>'enabled','startedAt'=>null,'revision'=>0,'generation'=>null,'autoSince'=>null,'autoSubmit'=>false];
+            $renamed=$old && $old['group_name']!==$name;
+            if (!$old || $renamed || $old['group_id']!==$room || $old['matchStatus']!==$status) {
+                if ($renamed || ($old && $old['group_id']!==null)) $watch['startedAt']=time();
+                $watch['autoSubmit']=false;
+                $watch['autoSince']=null;
+                self::rotate($watch);
+            }
+            if ($watch['mode']==='enabled' && $watch['startedAt']===null && $start!==null) $watch['startedAt']=$start;
+            $result[$key]=$watch;
+        }
+        foreach ($state['wechatWatches'] as $key=>$watch) {
+            if ($watch['wx_account']===$wx && !isset($result[$key])) unset($state['wechatWatches'][$key]);
+        }
+        $state['wechatWatches']=$result+$state['wechatWatches'];
+        return $result;
+    }
+
+    public static function binding(array $state, array $message): array
+    {
+        $wx=$message['wx_account'];
+        foreach (self::reconcile($state,$wx) as $watch) {
+            if ($watch['group_id']!==$message['group_id'] || $watch['group_name']!==$message['group_name']) continue;
+            if (isset($message['salespersonId']) && $message['salespersonId']!==$watch['salespersonId']) break;
+            if ($watch['mode']!=='enabled' || !$watch['startedAt']) return [null,'该业务员已暂停监听'];
+            return [$watch, $message['msg_type']===1 ? null : '当前仅支持文本消息审核'];
+        }
+        return [null,'群名或业务员已变更，请核对监听列表'];
+    }
+}

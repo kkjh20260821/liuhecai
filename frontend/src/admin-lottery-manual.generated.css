@@ -1,0 +1,263 @@
+/* Generated current AdminIssueView layout; additions in admin-lottery-manual.css. */
+.dfh-lottery-manual .deletion-task-strip{flex-wrap:wrap;gap:10px;margin:16px 0;display:flex}
+.dfh-lottery-manual .deletion-task-strip>button{color:#506b8b;cursor:pointer;background:#fff;border:1px solid #dce7f5;border-radius:10px;align-items:center;gap:10px;padding:11px 16px;font-size:13px;display:flex}
+.dfh-lottery-manual .deletion-task-strip i{background:#3180df;border-radius:50%;width:7px;height:7px}
+.dfh-lottery-manual .deletion-task-strip i.failed{background:#d69a3b}
+.dfh-lottery-manual .deletion-task-strip span{color:#2374ce;margin-left:14px}
+.dfh-lottery-manual .deletion-task-strip p{color:#95652c;width:100%;font-size:13px}
+.dfh-lottery-manual .deletion-task-strip p button{color:#2374ce;cursor:pointer;background:0 0;border:0}
+.dfh-lottery-manual .source-entry{cursor:pointer}
+.dfh-lottery-manual .source-entry:focus-visible{outline-offset:3px;outline:3px solid #4699eb}
+.dfh-lottery-manual .source-dialog{color:#263c53;background:#f6f8fb;border:1px solid #dce5ee;border-radius:18px;width:min(980px,94vw);max-height:90vh;padding:0;box-shadow:0 24px 90px #10243a40}
+.dfh-lottery-manual .source-dialog::backdrop{background:#14253e70}
+.dfh-lottery-manual .source-panel{padding:26px}
+.dfh-lottery-manual .source-header,.dfh-lottery-manual .source-toolbar,.dfh-lottery-manual .source-history>header{justify-content:space-between;align-items:center;gap:16px;display:flex}
+.dfh-lottery-manual .source-header h2{margin:6px 0;font-size:23px}
+.dfh-lottery-manual .source-header p,.dfh-lottery-manual .source-header small{color:#7b8da1}
+.dfh-lottery-manual .source-header p{font-size:13px}
+.dfh-lottery-manual .source-panel button{color:#2469ae;cursor:pointer;background:#fff;border:1px solid #cfdeec;border-radius:8px;padding:8px 13px;font-size:13px}
+.dfh-lottery-manual .source-panel button:disabled{opacity:.45;cursor:not-allowed}
+.dfh-lottery-manual .source-header>button{padding:1px 12px;font-size:24px}
+.dfh-lottery-manual .source-toolbar{margin:20px 0 14px;font-size:14px}
+.dfh-lottery-manual .source-toolbar small{color:#8092a7;margin-top:5px;display:block}
+.dfh-lottery-manual .source-toolbar>button,.dfh-lottery-manual .source-editor footer button:last-child{color:#fff;background:#2276cc;border-color:#2276cc}
+.dfh-lottery-manual .source-list{grid-template-columns:1fr 1fr;gap:12px;display:grid}
+.dfh-lottery-manual .source-row{background:#fff;border:1px solid #dae4ef;border-radius:12px;min-width:0;padding:16px}
+.dfh-lottery-manual .source-row.disabled{background:#f8fafc}
+.dfh-lottery-manual .source-row-title{align-items:flex-start;gap:10px;display:flex}
+.dfh-lottery-manual .source-row-title>div{min-width:0}
+.dfh-lottery-manual .source-rank{color:#2875c5;background:#eaf3ff;border-radius:9px;place-items:center;min-width:32px;height:32px;font-weight:700;display:grid}
+.dfh-lottery-manual .source-row h3{margin:1px 0 8px;font-size:15px}
+.dfh-lottery-manual .source-row h3 small{color:#217a63;background:#e7f6f0;border-radius:5px;margin-left:5px;padding:3px 7px;font-size:11px}
+.dfh-lottery-manual .source-row.disabled h3 small{color:#7e8b9b;background:#eaeef3}
+.dfh-lottery-manual .source-row p{color:#8293a5;overflow-wrap:anywhere;margin:0;font-size:12px}
+.dfh-lottery-manual .source-meta{color:#788ba1;flex-wrap:wrap;gap:6px;margin:14px 0;font-size:11px;display:flex}
+.dfh-lottery-manual .source-meta span{background:#f1f5f9;border-radius:5px;padding:4px 6px}
+.dfh-lottery-manual .source-actions{gap:8px;display:flex}
+.dfh-lottery-manual .source-editor,.dfh-lottery-manual .source-result{background:#fff;border:1px solid #cee0f3;border-radius:12px;margin-top:18px;padding:20px}
+.dfh-lottery-manual .source-editor h3,.dfh-lottery-manual .source-result h3,.dfh-lottery-manual .source-history h3{margin:0 0 14px;font-size:15px}
+.dfh-lottery-manual .source-fields{grid-template-columns:1fr 1fr;gap:15px;display:grid}
+.dfh-lottery-manual .source-fields label{flex-direction:column;gap:7px;font-size:13px;display:flex}
+.dfh-lottery-manual .source-fields input:not([type=checkbox]),.dfh-lottery-manual .source-fields select{box-sizing:border-box;width:100%;font:inherit;color:#314860;background:#fff;border:1px solid #d6e1ee;border-radius:7px;padding:10px}
+.dfh-lottery-manual .source-fields small{color:#7c8b9d;font-size:11px}
+.dfh-lottery-manual .source-fields .source-url{grid-column:1/-1}
+.dfh-lottery-manual .source-fields .source-enabled{flex-direction:row;align-items:center}
+.dfh-lottery-manual .source-editor footer{justify-content:flex-end;gap:10px;margin-top:15px;display:flex}
+.dfh-lottery-manual .source-presets{color:#8190a0;align-items:center;gap:8px;margin-bottom:15px;font-size:12px;display:flex}
+.dfh-lottery-manual .source-note{color:#7d8b9c;font-size:12px;line-height:1.7}
+.dfh-lottery-manual .source-error,.dfh-lottery-manual .source-notice{overflow-wrap:anywhere;border-radius:8px;padding:10px 14px;font-size:13px}
+.dfh-lottery-manual .source-error{color:#b13a37;background:#fff0ed}
+.dfh-lottery-manual .source-notice{color:#19785c;background:#e7f6ee}
+.dfh-lottery-manual .source-result p{color:#647b91;font-size:13px}
+.dfh-lottery-manual .source-result-grid{grid-template-columns:repeat(3,1fr);gap:12px;display:grid}
+.dfh-lottery-manual .source-result-grid span{color:#7c8b9b;font-size:12px}
+.dfh-lottery-manual .source-result-grid b{color:#2b4560;margin-top:7px;font-size:17px;display:block}
+.dfh-lottery-manual .source-test-balls{gap:9px;margin-top:17px;display:flex}
+.dfh-lottery-manual .source-test-balls i{color:#fff;border-radius:50%;place-items:center;width:32px;height:32px;font-size:14px;font-style:normal;font-weight:700;display:grid}
+.dfh-lottery-manual .source-test-balls i:last-child{margin-left:14px}
+.dfh-lottery-manual .source-history{margin-top:24px}
+.dfh-lottery-manual .source-history h3{margin:0}
+.dfh-lottery-manual .source-history-scroll{max-height:300px;margin-top:12px;overflow:auto}
+.dfh-lottery-manual .source-history table{border-collapse:collapse;background:#fff;width:100%;font-size:12px}
+.dfh-lottery-manual .source-history th,.dfh-lottery-manual .source-history td{text-align:left;vertical-align:top;border-bottom:1px solid #e8edf3;padding:12px}
+.dfh-lottery-manual .source-history th{color:#8190a3;font-weight:500}
+.dfh-lottery-manual .source-history td small{color:#8593a4;overflow-wrap:anywhere;max-width:380px;margin-top:6px;display:block}
+.dfh-lottery-manual .source-log-state{color:#47835f;font-weight:600}
+.dfh-lottery-manual .source-log-state.error,.dfh-lottery-manual .source-log-state.conflict{color:#b8403c}
+.dfh-lottery-manual .source-log-state.stale,.dfh-lottery-manual .source-log-state.incomplete{color:#ae7c25}
+.dfh-lottery-manual .source-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f5f9;border-radius:8px;padding:12px;font-size:11px}
+.dfh-lottery-manual .source-panel summary{cursor:pointer;color:#4180b9;margin-top:8px;font-size:12px}
+@media (width<=650px){.dfh-lottery-manual .source-panel{padding:17px}}
+@media (width<=650px){.dfh-lottery-manual .source-list,.dfh-lottery-manual .source-fields{grid-template-columns:1fr}}
+@media (width<=650px){.dfh-lottery-manual .source-result-grid{grid-template-columns:1fr 1fr}}
+@media (width<=650px){.dfh-lottery-manual .source-toolbar{align-items:flex-start}}
+@media (width<=650px){.dfh-lottery-manual .source-row h3 small{display:inline-block}}
+.dfh-lottery-manual .uniform-opening-mask{z-index:1200;box-sizing:border-box;background:#13263e80;justify-content:center;align-items:center;padding:16px;display:flex;position:fixed;inset:0;overflow:auto}
+.dfh-lottery-manual .uniform-opening-mask>.uniform-opening-modal{box-sizing:border-box;background:#fff;border-radius:14px;width:min(600px,100%);max-height:calc(100dvh - 32px);margin:0;padding:22px;line-height:1.7;overflow:auto}
+.dfh-lottery-manual .uniform-opening{background:#fff;border:1px solid #dde6ef;border-radius:14px;flex-wrap:wrap;align-items:center;gap:16px;padding:18px;display:flex}
+.dfh-lottery-manual .uniform-opening>div{flex:1;min-width:220px}
+.dfh-lottery-manual .uniform-opening h3{margin:0 0 6px;font-size:16px}
+.dfh-lottery-manual .uniform-opening p{color:#718399;margin:0;font-size:12px;line-height:1.7}
+.dfh-lottery-manual .uniform-opening label{align-items:center;gap:10px;font-size:12px;display:flex}
+.dfh-lottery-manual .uniform-opening input{background:#fff;border:1px solid #d3dee9;border-radius:7px;max-width:150px;height:36px;padding:0 8px}
+.dfh-lottery-manual .uniform-opening button{color:#fff;background:#2177cb;border:0;border-radius:7px;height:36px;padding:0 16px}
+.dfh-lottery-manual .uniform-opening button:disabled{opacity:.5}
+.dfh-lottery-manual .admin-lottery{--blue:#176fd1;--blue-dark:#145aa8;--ink:#172b43;--muted:#718399;--line:#dde6ef;color:var(--ink);gap:14px;display:grid}
+.dfh-lottery-manual .lottery-workbar{justify-content:space-between;align-items:center;gap:18px;display:flex}
+.dfh-lottery-manual .lottery-tabs{gap:9px;display:flex}
+.dfh-lottery-manual .lottery-tabs button{border:1px solid var(--line);color:#667b91;text-align:left;cursor:pointer;background:#fff;border-radius:12px;align-items:center;gap:11px;min-width:176px;height:58px;padding:0 16px;transition:border-color .18s,background .18s,box-shadow .18s,transform .18s;display:flex;box-shadow:0 3px 12px #18365508}
+.dfh-lottery-manual .lottery-tabs button:hover{border-color:#a9c8e8;transform:translateY(-1px)}
+.dfh-lottery-manual .lottery-tabs button>i{color:#637a91;background:#eef3f8;border-radius:9px;flex:none;place-items:center;width:33px;height:33px;font-size:13px;font-style:normal;font-weight:850;display:grid}
+.dfh-lottery-manual .lottery-tabs button span,.dfh-lottery-manual .lottery-tabs button b,.dfh-lottery-manual .lottery-tabs button small{display:block}
+.dfh-lottery-manual .lottery-tabs button b{color:#31465d;font-size:14px}
+.dfh-lottery-manual .lottery-tabs button small{color:#9aa9b8;letter-spacing:.7px;margin-top:3px;font-size:9px}
+.dfh-lottery-manual .lottery-tabs button.active{background:linear-gradient(135deg,#eef7ff,#fff);border-color:#78afe2;box-shadow:0 7px 20px #176fcf16}
+.dfh-lottery-manual .lottery-tabs button.active>i{color:#fff;background:linear-gradient(135deg,#1d80df,#1765c4);box-shadow:0 5px 12px #176fcf35}
+.dfh-lottery-manual .lottery-tabs button.active b{color:#155fae}
+.dfh-lottery-manual .workbar-actions{align-items:center;gap:16px;display:flex}
+.dfh-lottery-manual .sync-state{color:#526a82;align-items:center;gap:9px;font-size:12px;display:flex}
+.dfh-lottery-manual .sync-state>i{background:#18ad7e;border-radius:50%;width:8px;height:8px;box-shadow:0 0 0 5px #18ad7e18}
+.dfh-lottery-manual .sync-state span,.dfh-lottery-manual .sync-state small{display:block}
+.dfh-lottery-manual .sync-state small{color:#95a4b4;margin-top:3px;font-size:10px}
+.dfh-lottery-manual .refresh-button{color:#fff;cursor:pointer;background:linear-gradient(135deg,#247fda,#1765bd);border:1px solid #1768bd;border-radius:9px;align-items:center;gap:8px;height:42px;padding:0 17px;font-size:13px;font-weight:750;display:flex;box-shadow:0 7px 17px #176fcf29}
+.dfh-lottery-manual .refresh-button span{font-size:17px}
+.dfh-lottery-manual .refresh-button:hover{background:linear-gradient(135deg,#1e75ca,#1157a6)}
+.dfh-lottery-manual .refresh-button:disabled{cursor:wait;opacity:.6}
+.dfh-lottery-manual .lottery-overview{grid-template-columns:minmax(240px,.82fr) minmax(240px,.82fr) minmax(470px,1.5fr);gap:12px;display:grid}
+.dfh-lottery-manual .overview-card{border:1px solid var(--line);background:#fff;border-radius:14px;align-items:center;gap:15px;min-width:0;min-height:112px;padding:19px 20px;display:flex;position:relative;box-shadow:0 6px 22px #1836550a}
+.dfh-lottery-manual .overview-icon{color:#2675bd;background:#eaf4fd;border-radius:12px;flex:none;place-items:center;width:42px;height:42px;font-size:13px;font-weight:850;display:grid}
+.dfh-lottery-manual .overview-card>div{min-width:0}
+.dfh-lottery-manual .overview-card small{color:#8798aa;font-size:11px;font-weight:650;display:block}
+.dfh-lottery-manual .overview-card h3{color:#1c3048;margin:6px 0 4px;font-size:19px}
+.dfh-lottery-manual .overview-card p{color:#94a3b2;margin:0;font-size:11px}
+.dfh-lottery-manual .overview-card>em{color:#0c8768;background:#e6f8f2;border-radius:10px;padding:4px 8px;font-size:10px;font-style:normal;font-weight:750;position:absolute;top:15px;right:16px}
+.dfh-lottery-manual .source-overview>em{align-items:center;gap:5px;display:flex}
+.dfh-lottery-manual .source-overview>em i{background:#13a77d;border-radius:50%;width:5px;height:5px}
+.dfh-lottery-manual .issue-overview .overview-icon{color:#7363c6;background:#f0edff}
+.dfh-lottery-manual .issue-overview h3{letter-spacing:.4px;font-size:22px}
+.dfh-lottery-manual .issue-overview>em{color:#6e5dbd;background:#f1efff}
+.dfh-lottery-manual .draw-overview{background:linear-gradient(125deg,#fff 10%,#f8fbff);grid-template-columns:minmax(130px,.55fr) minmax(300px,1fr);gap:18px;display:grid}
+.dfh-lottery-manual .draw-heading{align-items:center;gap:15px;display:flex}
+.dfh-lottery-manual .draw-overview .overview-icon{color:#d35b4e;background:#fff0ed}
+.dfh-lottery-manual .source-balls{justify-content:flex-end;align-items:center;gap:8px;display:flex}
+.dfh-lottery-manual .source-balls>span{justify-items:center;gap:4px;display:grid}
+.dfh-lottery-manual .source-balls i,.dfh-lottery-manual .result-ball{color:#fff;font-variant-numeric:tabular-nums;border-radius:50%;place-items:center;font-style:normal;font-weight:800;display:grid}
+.dfh-lottery-manual .source-balls i{width:31px;height:31px;font-size:11px;box-shadow:inset 0 -2px 4px #0002,0 3px 7px #18365518}
+.dfh-lottery-manual .source-balls small{color:#8495a6;font-size:9px}
+.dfh-lottery-manual .source-balls>em{color:#9aa8b6;font-size:12px;font-style:normal}
+.dfh-lottery-manual .ball-red{background:linear-gradient(145deg,#ff777c,#e94a52)}
+.dfh-lottery-manual .ball-blue{background:linear-gradient(145deg,#5a9bea,#3172c8)}
+.dfh-lottery-manual .ball-green{background:linear-gradient(145deg,#32ca7a,#12a85f)}
+.dfh-lottery-manual .automation-card{background:linear-gradient(110deg,#f4f9ff,#fff 48%,#f8fbff);border:1px solid #c7dbef;border-radius:14px;grid-template-columns:minmax(260px,1fr) auto minmax(500px,1.35fr);align-items:center;gap:24px;padding:16px 20px;display:grid;box-shadow:0 5px 18px #18365508}
+.dfh-lottery-manual .automation-title{align-items:center;gap:12px;display:flex}
+.dfh-lottery-manual .automation-title small{color:#8094a8;letter-spacing:.5px;font-size:10px;display:block}
+.dfh-lottery-manual .automation-title h3{margin:4px 0 0;font-size:15px}
+.dfh-lottery-manual .automation-mark{color:#7c8fa2;background:#e7edf3;border-radius:11px;place-items:center;width:37px;height:37px;font-size:12px;font-weight:850;display:grid}
+.dfh-lottery-manual .automation-mark.active{color:#fff;background:linear-gradient(135deg,#1f7fd7,#1763bc);box-shadow:0 6px 14px #176fcf2d}
+.dfh-lottery-manual .mode-control{background:#fff;border:1px solid #e2e9f0;border-radius:24px;align-items:center;gap:8px;padding:6px 10px;display:flex}
+.dfh-lottery-manual .mode-control>span{color:#9aa8b6;font-size:11px;font-weight:700}
+.dfh-lottery-manual .mode-control>span.active{color:#1a68b6}
+.dfh-lottery-manual .mode-switch{cursor:pointer;background:#c8d2dc;border:0;border-radius:20px;width:38px;height:21px;padding:0;transition:background .2s;position:relative}
+.dfh-lottery-manual .mode-switch i{background:#fff;border-radius:50%;width:15px;height:15px;transition:transform .2s;position:absolute;top:3px;left:3px;box-shadow:0 2px 5px #17324e3d}
+.dfh-lottery-manual .mode-switch.active{background:#2278cf}
+.dfh-lottery-manual .mode-switch.active i{transform:translate(17px)}
+.dfh-lottery-manual .mode-switch:disabled{cursor:wait;opacity:.55}
+.dfh-lottery-manual .schedule-grid{grid-template-columns:1fr 1fr;gap:10px;display:grid}
+.dfh-lottery-manual .schedule-grid label{background:#fff;border:1px solid #e0e8f0;border-radius:10px;grid-template-columns:auto 1fr;align-items:center;gap:12px;padding:9px 11px;display:grid}
+.dfh-lottery-manual .schedule-grid label>span{color:#60758b;font-size:11px;font-weight:750}
+.dfh-lottery-manual .schedule-grid label>div{justify-content:flex-end;align-items:center;gap:9px;display:flex}
+.dfh-lottery-manual .schedule-grid input{color:#213c58;background:#f9fbfd;border:1px solid #d3dee9;border-radius:7px;outline:0;width:104px;height:31px;padding:0 7px;font:700 12px ui-monospace,SFMono-Regular,Menlo,monospace}
+.dfh-lottery-manual .schedule-grid input:focus{border-color:#6ba7df;box-shadow:0 0 0 3px #2577c715}
+.dfh-lottery-manual .schedule-grid em{color:#9aa7b5;font-size:10px;font-style:normal}
+.dfh-lottery-manual .lottery-notice{border-radius:9px;margin:0;padding:11px 14px;font-size:11px}
+.dfh-lottery-manual .lottery-notice.success{color:#147750;background:#e9f8f1}
+.dfh-lottery-manual .lottery-notice.error{color:#b42318;background:#fff0ef}
+.dfh-lottery-manual .issue-list-card{border:1px solid var(--line);background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 7px 24px #1836550a}
+.dfh-lottery-manual .issue-list-card>header{border-bottom:1px solid #e9eef4;justify-content:space-between;align-items:center;gap:20px;padding:18px 20px;display:flex}
+.dfh-lottery-manual .issue-list-card>header small{color:#2c76bc;letter-spacing:1.3px;font-size:9px;font-weight:800}
+.dfh-lottery-manual .issue-list-card>header h3{color:#1b3048;margin:4px 0;font-size:18px}
+.dfh-lottery-manual .issue-list-card>header p{color:#8c9bab;margin:0;font-size:11px}
+.dfh-lottery-manual .status-legend{color:#7d8ea0;align-items:center;gap:15px;font-size:11px;display:flex}
+.dfh-lottery-manual .status-legend span{align-items:center;gap:5px;display:flex}
+.dfh-lottery-manual .status-legend i{border-radius:50%;width:7px;height:7px}
+.dfh-lottery-manual .status-legend i.open{background:#18a878}
+.dfh-lottery-manual .status-legend i.closed{background:#e3a52c}
+.dfh-lottery-manual .status-legend i.settled{background:#7d8c9e}
+.dfh-lottery-manual .admin-issue-table{overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#b9c8d7 #eff3f7;max-width:100%;overflow:auto}
+.dfh-lottery-manual .admin-issue-table table{border-collapse:separate;border-spacing:0;width:100%;min-width:1450px}
+.dfh-lottery-manual .admin-issue-table th{z-index:1;color:#718398;text-align:center;letter-spacing:.15px;background:#f7f9fb;height:44px;padding:0 10px;font-size:11px;font-weight:750;position:sticky;top:0}
+.dfh-lottery-manual .admin-issue-table td{color:#435970;text-align:center;border-top:1px solid #edf1f5;height:62px;padding:7px 10px;font-size:12px;transition:background .15s}
+.dfh-lottery-manual .admin-issue-table tbody tr:hover td{background:#f9fcff}
+.dfh-lottery-manual .admin-issue-table tbody tr.current td{background:#f4f9ff}
+.dfh-lottery-manual .admin-issue-table tbody tr.current:hover td{background:#eef7ff}
+.dfh-lottery-manual .lottery-cell{align-items:center;gap:8px;display:inline-flex}
+.dfh-lottery-manual .lottery-cell>i{color:#1767b5;background:#eaf4fd;border-radius:8px;place-items:center;width:27px;height:27px;font-size:10px;font-style:normal;font-weight:850;display:grid}
+.dfh-lottery-manual .lottery-cell>b{font-size:11px}
+.dfh-lottery-manual .issue-number{color:#203a56;letter-spacing:.3px;font-size:12px}
+.dfh-lottery-manual .bet-count{color:#243d57;font-variant-numeric:tabular-nums;font-weight:750}
+.dfh-lottery-manual .bet-count small{color:#94a2b1;margin-left:2px;font-size:10px;font-weight:500;display:inline}
+.dfh-lottery-manual .status-badge{border-radius:12px;align-items:center;gap:5px;padding:5px 9px;font-size:10px;font-weight:750;display:inline-flex}
+.dfh-lottery-manual .status-badge i{background:currentColor;border-radius:50%;width:5px;height:5px}
+.dfh-lottery-manual .status-badge.status-open{color:#087c60;background:#e1f7ef}
+.dfh-lottery-manual .status-badge.status-closed{color:#9b6a0b;background:#fff2ce}
+.dfh-lottery-manual .status-badge.settled{color:#617185;background:#eaf0f5}
+.dfh-lottery-manual .current-mark{color:#1770c8;margin-top:4px;font-size:9px;font-weight:750;display:block}
+.dfh-lottery-manual .admin-issue-table time{color:#5a6e83;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px}
+.dfh-lottery-manual .number-cell{width:52px}
+.dfh-lottery-manual .admin-issue-table .result-ball{width:30px;height:30px;margin:auto;font-size:10px;box-shadow:inset 0 -2px 3px #0002,0 2px 5px #18365514}
+.dfh-lottery-manual .number-cell>small{color:#6f8193;margin-top:3px;font-size:9px;display:block}
+.dfh-lottery-manual .empty-ball{color:#b2bdc8}
+.dfh-lottery-manual .row-actions{white-space:nowrap;justify-content:center;align-items:center;gap:4px;display:flex}
+.dfh-lottery-manual .row-actions button{cursor:pointer;border:1px solid #0000;border-radius:6px;height:30px;padding:0 9px;font-size:10px;font-weight:700;transition:border-color .15s,background .15s,color .15s}
+.dfh-lottery-manual .row-actions .secondary{color:#3970a7;background:#edf5fc}
+.dfh-lottery-manual .row-actions .secondary:hover{background:#fff;border-color:#acd0ef}
+.dfh-lottery-manual .row-actions .current-button{cursor:default;color:#405a73;opacity:1;background:#e6edf4;font-weight:800}
+.dfh-lottery-manual .row-actions .primary{color:#fff;background:#2177cb}
+.dfh-lottery-manual .row-actions .primary:hover{background:#155fae}
+.dfh-lottery-manual .row-actions .danger{color:#bb4650;background:#fff0f1}
+.dfh-lottery-manual .row-actions .danger:hover{background:#fff;border-color:#efb4b9}
+.dfh-lottery-manual .empty{color:#8d9aab;text-align:center;margin:0;padding:38px}
+.dfh-lottery-manual .lottery-pages{color:#7c8da0;background:#fbfcfd;border-top:1px solid #e8edf3;justify-content:space-between;align-items:center;padding:12px 18px;font-size:11px;display:flex}
+.dfh-lottery-manual .lottery-pages>span b{color:#1e69b2}
+.dfh-lottery-manual .lottery-pages div{align-items:center;gap:9px;display:flex}
+.dfh-lottery-manual .lottery-pages div>b{color:#fff;background:#2577c7;border-radius:7px;place-items:center;width:27px;height:27px;display:grid}
+.dfh-lottery-manual .lottery-pages button{color:#546b82;background:#fff;border:1px solid #d7e1ea;border-radius:7px;height:30px;padding:0 12px;font-size:10px}
+.dfh-lottery-manual .lottery-pages button:disabled{cursor:not-allowed;opacity:.45}
+.dfh-lottery-manual .issue-modal{background:#fff;border-radius:14px;width:600px;padding:25px}
+.dfh-lottery-manual .issue-modal>header{justify-content:space-between;display:flex}
+.dfh-lottery-manual .issue-modal>header h3{margin:3px 0 18px}
+.dfh-lottery-manual .issue-modal>header button{background:0 0;border:0;font-size:22px}
+.dfh-lottery-manual .issue-modal>label{grid-template-columns:90px 1fr;align-items:center;margin:10px 0;display:grid}
+.dfh-lottery-manual .issue-modal>label input{border:1px solid #d6dde6;border-radius:6px;height:36px}
+.dfh-lottery-manual .number-inputs{text-align:center;grid-template-columns:repeat(7,1fr);gap:8px;margin-top:18px;display:grid}
+.dfh-lottery-manual .number-inputs input{text-align:center;border:1px solid #d6dde6;border-radius:5px;width:100%;height:38px;margin-top:5px;display:block}
+.dfh-lottery-manual .issue-modal>footer{justify-content:flex-end;gap:10px;margin-top:18px;display:flex}
+.dfh-lottery-manual .issue-modal>footer button{background:#fff;border:1px solid #d7dee7;border-radius:6px;height:36px;padding:0 18px}
+.dfh-lottery-manual .issue-modal>footer button:last-child{color:#fff;background:#337ee8;border:0}
+@media (width<=1500px){.dfh-lottery-manual .lottery-overview{grid-template-columns:1fr 1fr}}
+@media (width<=1500px){.dfh-lottery-manual .draw-overview{grid-column:1/-1}}
+@media (width<=1500px){.dfh-lottery-manual .automation-card{grid-template-columns:minmax(240px,1fr) auto minmax(460px,1.5fr)}}
+@media (width<=1180px){.dfh-lottery-manual .lottery-workbar{align-items:flex-start}}
+@media (width<=1180px){.dfh-lottery-manual .lottery-tabs button{min-width:150px}}
+@media (width<=1180px){.dfh-lottery-manual .automation-card{grid-template-columns:1fr auto}}
+@media (width<=1180px){.dfh-lottery-manual .schedule-grid{grid-column:1/-1}}
+@media (width<=820px){.dfh-lottery-manual .lottery-workbar,.dfh-lottery-manual .issue-list-card>header{flex-direction:column;align-items:stretch}}
+@media (width<=820px){.dfh-lottery-manual .workbar-actions{justify-content:space-between}}
+@media (width<=820px){.dfh-lottery-manual .lottery-tabs{grid-template-columns:1fr 1fr;display:grid}}
+@media (width<=820px){.dfh-lottery-manual .lottery-tabs button{min-width:0}}
+@media (width<=820px){.dfh-lottery-manual .lottery-overview{grid-template-columns:1fr}}
+@media (width<=820px){.dfh-lottery-manual .draw-overview{grid-column:auto;grid-template-columns:1fr}}
+@media (width<=820px){.dfh-lottery-manual .source-balls{justify-content:flex-start}}
+@media (width<=820px){.dfh-lottery-manual .automation-card{grid-template-columns:1fr}}
+@media (width<=820px){.dfh-lottery-manual .mode-control{width:max-content}}
+@media (width<=820px){.dfh-lottery-manual .schedule-grid{grid-template-columns:1fr}}
+@media (width<=820px){.dfh-lottery-manual .status-legend{flex-wrap:wrap}}
+@media (width<=820px){.dfh-lottery-manual .issue-modal{width:min(94vw,600px)}}
+@media (width<=520px){.dfh-lottery-manual .lottery-tabs,.dfh-lottery-manual .schedule-grid{grid-template-columns:1fr}}
+@media (width<=520px){.dfh-lottery-manual .workbar-actions{flex-direction:column;align-items:stretch}}
+@media (width<=520px){.dfh-lottery-manual .refresh-button{justify-content:center}}
+@media (width<=520px){.dfh-lottery-manual .lottery-overview{gap:9px}}
+@media (width<=520px){.dfh-lottery-manual .overview-card{padding:16px}}
+@media (width<=520px){.dfh-lottery-manual .source-balls{gap:5px}}
+@media (width<=520px){.dfh-lottery-manual .source-balls i{width:28px;height:28px}}
+@media (width<=520px){.dfh-lottery-manual .automation-card{padding:15px}}
+@media (width<=520px){.dfh-lottery-manual .schedule-grid label{grid-template-columns:1fr}}
+@media (width<=520px){.dfh-lottery-manual .schedule-grid label>div{justify-content:space-between}}
+@media (width<=520px){.dfh-lottery-manual .issue-list-card>header{padding:16px}}
+@media (width<=520px){.dfh-lottery-manual .issue-modal{padding:20px}}
+@media (width<=520px){.dfh-lottery-manual .number-inputs{grid-template-columns:repeat(4,1fr)}}
+.dfh-lottery-manual .issue-edit-dialog{color:#26384f;overscroll-behavior:contain;background:#fff;border:0;border-radius:16px;width:min(650px,100vw - 32px);max-width:none;max-height:calc(100dvh - 32px);margin:auto;padding:0;overflow:auto;box-shadow:0 24px 80px #07152655}
+.dfh-lottery-manual .issue-edit-dialog::backdrop{-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);background:#07132299}
+.dfh-lottery-manual .admin-lottery .issue-edit-dialog>.issue-modal{box-sizing:border-box;width:100%;max-height:none;margin:0}
+.dfh-lottery-manual .issue-edit-dialog .issue-modal>header{align-items:flex-start;gap:12px}
+.dfh-lottery-manual .issue-edit-dialog .issue-modal>header small{color:#718095;font-size:12px}
+.dfh-lottery-manual .issue-edit-dialog .issue-modal>header h3{font-size:21px}
+.dfh-lottery-manual .issue-edit-dialog .issue-modal>header button{cursor:pointer;flex:none;width:34px;height:34px}
+.dfh-lottery-manual .issue-edit-dialog input{box-sizing:border-box;width:100%;min-width:0;font:inherit}
+.dfh-lottery-manual .issue-edit-dialog .issue-modal>label input{padding:0 10px}
+.dfh-lottery-manual .issue-edit-dialog .issue-modal>p{color:#718095;font-size:12px;line-height:1.7}
+.dfh-lottery-manual .issue-edit-dialog .issue-modal>.issue-edit-error{color:#b42318;background:#fff4f3;border:1px solid #ffd4d0;border-radius:8px;padding:10px 12px}
+.dfh-lottery-manual .issue-edit-dialog button:disabled{cursor:not-allowed;opacity:.55}
+@media (width<=520px){.dfh-lottery-manual .issue-edit-dialog .issue-modal>label{grid-template-columns:1fr;gap:6px}}
+@media (width<=520px){.dfh-lottery-manual .issue-edit-dialog .issue-modal>header h3{font-size:19px}}
+@media (width<=520px){.dfh-lottery-manual .issue-edit-dialog .issue-modal>footer button{flex:1}}

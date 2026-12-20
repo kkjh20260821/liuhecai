@@ -1,0 +1,53 @@
+<?php
+require __DIR__.'/bootstrap.php';require __DIR__.'/opening-times-fixture.php';
+use app\support\{JsonStore,AdminOpeningTimeService,AccountStore,OpeningTimePolicy,IssueSchedule,IssueReadService,AccountException};
+$path=dirname(__DIR__).'/runtime/verification-opening-times-'.bin2hex(random_bytes(6)).'.json';$store=new JsonStore($path);$store->update('opening_times_fixture');
+$now=strtotime('2026-11-26T19:00:00+08:00');$service=new AdminOpeningTimeService($store,function()use(&$now){return $now;});$passed=0;
+function opening_check(bool $ok,string $label):void{global $passed;if(!$ok)throw new RuntimeException('FAIL '.$label);$passed++;echo "PASS $label\n";}
+function opening_reject(callable $fn,int $status,string $label):void{try{$fn();}catch(AccountException $e){opening_check($e->getCode()===$status,$label);return;}catch(InvalidArgumentException){opening_check($status===422,$label);return;}throw new RuntimeException('Expected rejection '.$label);}
+function opening_apply(AdminOpeningTimeService $service,string $token,string $market,string $time):array{$p=$service->preview($token,$market,$time);return $service->apply($token,$market,['openTime'=>$p['openTime'],'previewToken'=>$p['previewToken']],'192.0.2.1');}
+$initial=$store->read();opening_reject(fn()=>$service->current('','MACAU'),401,'anonymous opening read denied');opening_reject(fn()=>$service->current('opening-denied','MACAU'),403,'accounting identity has no organization opening access');
+$p=$service->preview('opening-org','MACAU','21:22:33');opening_check($p['affectedAccounts']===3&&!$p['allAccounts']&&$p['effectiveIssueNumber']==='2026330','organization preview counts own root and two descendant levels');
+opening_check($store->read()===$initial,'current preview and rejected reads leave all state unchanged');
+$body=['openTime'=>$p['openTime'],'previewToken'=>$p['previewToken']];$saved=$service->apply('opening-org','MACAU',$body,'192.0.2.1');$s=$store->read();
+foreach(['org','child','grand'] as $id)opening_check(OpeningTimePolicy::resolve($s,$id,'MACAU')['openTime']==='21:22:33','unified exact time persisted for '.$id);
+opening_check(!isset($s['accountBusiness']['outside']['issueSettings'])&&$s['issueSettings']===$initial['issueSettings'],'scope-external account and platform primary preserved');
+$snap=AccountStore::snapshot($s,'child');$projected=IssueSchedule::project($snap,'MACAU',$now);
+opening_check($projected['current']==='2026329'&&$projected['items'][1]['status']==='CLOSED','manual later time closes undrawn current and rolls new recording back to prior period');
+$after=$store->read();opening_check($service->apply('opening-org','MACAU',$body,'192.0.2.1')===$saved&&$store->read()===$after,'same preview retry returns original receipt without repeating updates or audit');
+opening_reject(fn()=>$service->apply('opening-org','MACAU',array_replace($body,['openTime'=>'22:00:00']),'192.0.2.1'),409,'changed time cannot reuse consumed receipt');
+opening_reject(fn()=>$service->apply('opening-super','MACAU',$body,'192.0.2.1'),409,'token cannot cross administrator identity');
+opening_reject(fn()=>$service->apply('opening-org','HONGKONG',$body,'192.0.2.1'),409,'token cannot cross lottery market');
+$bad=$body;$bad['previewToken'][10]=$bad['previewToken'][10]==='a'?'b':'a';opening_reject(fn()=>$service->apply('opening-org','MACAU',$bad,'192.0.2.1'),409,'forged preview signature denied');
+$pending=$service->preview('opening-org','MACAU','20:00:00');$store->update(function($s){$s['accountBusiness']['grand']['issueSettings']['revision']++;return $s;});
+opening_reject(fn()=>$service->apply('opening-org','MACAU',['openTime'=>$pending['openTime'],'previewToken'=>$pending['previewToken']],'192.0.2.1'),409,'personal revision change invalidates prior range preview');
+$pending=$service->preview('opening-org','MACAU','20:00:00');$store->update(function($s){$s['accounts']['grand']['parentId']='outside';return $s;});
+opening_reject(fn()=>$service->apply('opening-org','MACAU',['openTime'=>$pending['openTime'],'previewToken'=>$pending['previewToken']],'192.0.2.1'),409,'organization membership movement invalidates preview');
+$store->update(function($s){$s['accounts']['grand']['parentId']='child';return $s;});
+$pending=$service->preview('opening-org','MACAU','20:00:00');$now+=121;
+opening_reject(fn()=>$service->apply('opening-org','MACAU',['openTime'=>$pending['openTime'],'previewToken'=>$pending['previewToken']],'192.0.2.1'),409,'preview expires after two minutes');
+opening_apply($service,'opening-org','MACAU','18:00:00');$s=$store->read();opening_check(IssueSchedule::project(AccountStore::snapshot($s,'child'),'MACAU',$now)['current']==='2026330','manual earlier time can reopen valid undrawn current');
+$store->update(function($s){$a=$s['accounts']['child'];$a['id']='new-child';$a['login']='new-child@example.test';app\support\AccountDirectory::save($s,$a);return $s;});
+opening_check(OpeningTimePolicy::resolve($store->read(),'new-child','MACAU')['openTime']==='18:00:00','new descendant inherits nearest applicable organization default');
+$personal=new IssueReadService(new AccountStore($store,'child'));$personal->saveSettings('MACAU',['openTime'=>'22:11:10']);opening_check(OpeningTimePolicy::resolve($store->read(),'child','MACAU')['openTime']==='22:11:10','personal later edit overrides previous batch decision');
+opening_check(OpeningTimePolicy::resolve($store->read(),'grand','MACAU')['openTime']==='18:00:00','personal change does not become an implicit new organization rule');
+opening_apply($service,'opening-org','HONGKONG','20:33:44');$s=$store->read();
+opening_check(OpeningTimePolicy::resolve($s,'child','HONGKONG')['openTime']==='20:33:44'&&OpeningTimePolicy::resolve($s,'child','MACAU')['openTime']==='22:11:10','Hong Kong unified override is independent of personal Macau preference');
+opening_check(OpeningTimePolicy::resolve($s,'new-child','MACAU')['openTime']==='18:00:00','Hong Kong batch never materializes a fake Macau personal preference for new descendant');
+$store->update(function($s){$s['openingTimeRules']['MACAU']['org']=['openTime'=>'18:30:00','revision'=>9];$a=$s['accounts']['child'];$a['id']='inherited-child';$a['login']='inherited-child@example.test';$a['parentId']='org';app\support\AccountDirectory::save($s,$a);return $s;});
+opening_check(OpeningTimePolicy::resolve($store->read(),'inherited-child','MACAU')['openTime']==='18:30:00','new descendant starts with organization-only Macau time and no personal override');
+opening_apply($service,'opening-org','HONGKONG','20:44:00');$inheritedState=$store->read();
+opening_check(OpeningTimePolicy::resolve($inheritedState,'inherited-child','MACAU')['openTime']==='18:30:00'&&OpeningTimePolicy::resolve($inheritedState,'inherited-child','HONGKONG')['openTime']==='20:44:00','Hong Kong unification preserves a new descendant organization Macau inheritance');
+$personal->saveSettings('MACAU',['openTime'=>'21:12:13']);opening_check($personal->settings('HONGKONG')['openTime']==='20:44:00','later Macau edit preserves explicitly unified Hong Kong time');
+$store->update(function($s){$s['lotteryManagement']['MACAU']['autoMode']=true;return $s;});
+$before=IssueSchedule::project(AccountStore::snapshot($store->read(),'org'),'MACAU',$now);opening_apply($service,'opening-org','MACAU','22:50:00');$after=IssueSchedule::project(AccountStore::snapshot($store->read(),'org'),'MACAU',$now);
+opening_check($before['current']==='2026330'&&$after['current']==='2026330'&&$after['items'][1]['openAt']===$before['items'][1]['openAt']&&$after['items'][1]['status']==='OPEN','automatic already-open account period retains actual opening arrangement');
+$orgPersonal=new IssueReadService(new AccountStore($store,'org'));$orgPersonal->saveSettings('MACAU',['openTime'=>'23:00:00']);$afterPersonal=IssueSchedule::project(AccountStore::snapshot($store->read(),'org'),'MACAU',$now);
+opening_check($afterPersonal['current']==='2026330'&&$afterPersonal['items'][1]['status']==='OPEN','personal edit also preserves automatic already-open account arrangement');
+$store->update(function($s){unset($s['lotteryManagement']['MACAU']['managedIssues']);$s['lotteryManagement']['MACAU']['autoMode']=true;return $s;});$orgPersonal->saveSettings('MACAU',['openTime'=>'23:10:00']);$afterLocal=IssueSchedule::project(AccountStore::snapshot($store->read(),'org'),'MACAU',$now);
+opening_check($afterLocal['current']==='2026330'&&$afterLocal['items'][1]['status']==='OPEN','automatic freeze includes organization-only local issue policies');
+$now=strtotime('2026-11-27T00:00:00+08:00');$catalog=$store->read()['issueCatalog'];$result=opening_apply($service,'opening-org','MACAU','17:00:00');opening_check($result['effectiveIssueNumber']===null&&$result['effectiveAfterIssue']==='2026330'&&$store->read()['issueCatalog']===$catalog,'after draw only future defaults change and historical catalog is preserved');
+opening_apply($service,'opening-super','MACAU','16:00:00');$s=$store->read();opening_check(count($s['openingTimeRules']['MACAU'])===1&&isset($s['openingTimeRules']['MACAU']['*']),'new platform-wide decision supersedes nested organization defaults');
+foreach(['orders','salespersons','payments','walletLedger','walletBalances'] as $key)opening_check(($s[$key]??null)===($initial[$key]??null),'unification preserves '.$key);
+opening_reject(fn()=>$service->handle('opening-org','GET','MACAU/preview',[],['openTime'=>'17:00','ownerId'=>'outside'],'192.0.2.1'),422,'query cannot request cross-organization owner');
+echo "PASSED $passed opening time assertions; ".basename($path)."\n";

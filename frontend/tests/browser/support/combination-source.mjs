@@ -1,0 +1,24 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+// Independent HTML transcription of the retained generic combination branch.
+export async function sourceCombinationHtml(group,mode){
+ const dir=path.resolve('../docs/evidence/live-assets-2026-11-27')
+ const css=await fs.readFile(path.join(dir,'index-DcC56Mes.css'),'utf8')+'\n'+await fs.readFile(path.join(dir,'SalesView-DJ0RjVYw.css'),'utf8')
+ const names=['鼠','牛','虎','兔','龙','蛇','马','羊','猴','鸡','狗','猪'],category=group==='生肖连',single=group==='不中'
+ const plays=group==='连码'?['三中三','三中二','二全中','特串','二中特']:single?['四不中','五不中','六不中','七不中','八不中','九不中','十不中','十一不中','十二不中','十三不中','十四不中','十五不中']:['二肖连','三肖连','四肖连','五肖连']
+ const play=plays[0],size=single?4:category?2:3,numbers=Array.from({length:49},(_,i)=>i+1)
+ const selected=category?['马','鼠','牛']:[1,2,3,4],heads=category?['马']:[1],tails=category?['鼠','牛','虎']:[2,3,4]
+ const color=n=>[1,2,7,8,12,13,18,19,23,24,29,30,34,35,40,45,46].includes(n)?'red':[3,4,9,10,14,15,20,25,26,31,36,37,41,42,47,48].includes(n)?'blue':'green'
+ const ball=n=>`<i class="ball-${color(n)}">${String(n).padStart(2,'0')}</i>`
+ const cards=(values,other=[])=>Array.from({length:12},(_,i)=>names[(6-i+12)%12]).map(name=>`<button class="${values.includes(name)?'selected':''} ${other.includes(name)?'disabled':''}"><b>${name}</b><span>${numbers.filter(n=>names[(6-(n-1)%12+12)%12]===name).map(ball).join('')}</span></button>`).join('')
+ const numberGrid=(values,other,label)=>`<div class="drag-number-grid">${Array.from({length:5},(_,index)=>`<div class="drag-number-column">${numbers.slice(index*10,index===4?49:(index+1)*10).map(n=>`<button class="${values.includes(n)?'selected':''} ${other.includes(n)?'disabled':''}">${ball(n)}<span>${values.includes(n)?'已加入':'点击加入'}${label}</span></button>`).join('')}</div>`).join('')}</div>`
+ const selector=mode==='normal'?`<section class="combo-selection ${category?'category-mode':''}">${category?cards(selected):numbers.map(n=>`<button class="${selected.includes(n)?'selected':''}">${ball(n)}<span>${selected.includes(n)?'已选择':'点击选择'}</span></button>`).join('')}</section>`:`<section class="drag-panel ${category?'category-drag':''}"><div class="drag-columns"><div class="drag-group"><h3>胆码</h3>${category?`<div class="drag-category-grid">${cards(heads,tails)}</div>`:numberGrid(heads,tails,'胆码')}</div><div class="drag-group"><h3>拖码</h3>${category?`<div class="drag-category-grid">${cards(tails,heads)}</div>`:numberGrid(tails,heads,'拖码')}</div></div><p>${single?`提示：拖头模式将以"胆码 ∪ 拖码"的并集记为一条 ${play} 组合（共 ${size} 个号码）。`:`提示：拖头模式记为包含所有胆码并从拖码补足到 ${size} 个${category?'生肖':'号码'}的所有组合。`}</p></section>`
+ return `<!doctype html><html><head><style>${css}</style></head><body><div class="dfh-page" style="display:block;min-width:0;min-height:0;width:100%;margin:0;padding:0"><main class="sales-main" style="display:block;min-width:0;width:100%;margin:0;padding:0;overflow-x:auto;overflow-y:hidden"><section class="combo-status ${category?'category-combo-status':''}"><div><span>${category?'赔率A：25':'赔率：600'}</span>${category?'<span>赔率B：12（含本年：马）</span>':''}<span>${category?'返水A：1%　返水B：2%':'返水：8%'}</span><span>占成：5%</span></div>${category||single?`<p>当前：${play}</p>`:''}<nav>${plays.map((item,i)=>`<button class="${i===0?'active':''}">${single?`${i+4}不中`:item}</button>`).join('')}</nav></section><section class="combo-toolbar"><div><button class="${mode==='normal'?'active':''}">普通模式</button><button class="${mode==='drag'?'active':''}">拖头模式</button><span>${category||single?`需选 ${size} 个${category?'生肖':'号码'}`:`当前玩法：${play}（选${size}个）`}</span></div><div>单注金额　<input type="number" min="0.01" step="0.01" placeholder="金额" value="5"><button>下注</button><button>重置</button></div></section>${selector}<section class="combo-footer">已选数量：<b>${category&&mode==='normal'?3:4}</b> / ${size}　　${single?'':'组合注数：<b>'+((mode==='normal'&&group==='连码')?4:3)+'</b>　　'}当前模式：<b>${mode==='normal'?'普通模式':'拖头模式'}</b></section></main></div></body></html>`
+}
+export function combinationMetrics(root){
+ const origin=root.getBoundingClientRect(),out={}
+ for(const selector of ['.combo-status','.combo-status span','.combo-status nav button','.combo-toolbar','.combo-toolbar button','.combo-toolbar input','.combo-selection','.combo-selection>button','.combo-selection>button>i','.combo-selection>button>b','.drag-panel','.drag-group','.drag-group h3','.drag-number-grid','.drag-number-column','.drag-number-column button','.drag-category-grid','.drag-category-grid>button','.drag-category-grid i','.combo-footer','.combo-footer b']){
+  [...root.querySelectorAll(selector)].forEach((el,i)=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);out[`${selector}:${i}`]={x:r.x-origin.x,y:r.y-origin.y,width:r.width,height:r.height,font:parseFloat(s.fontSize),color:s.color,background:s.backgroundImage==='none'?s.backgroundColor:s.backgroundImage}})
+ }
+ return out
+}

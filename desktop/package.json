@@ -1,0 +1,77 @@
+{
+  "name": "dafuhao-desktop",
+  "version": "0.2.2",
+  "private": true,
+  "description": "大富豪 Vue Windows 桌面客户端",
+  "author": "Dafuhao",
+  "main": "main.cjs",
+  "scripts": {
+    "postinstall": "node node_modules/electron/install.js",
+    "build:renderer": "node scripts/build-renderer.cjs",
+    "start": "electron .",
+    "dev": "npm run build:renderer && electron .",
+    "pack": "npm run build:renderer && electron-builder --win --x64 --dir",
+    "dist": "npm run build:renderer && electron-builder --win nsis portable --x64 && node tests/verify-package.cjs setup && node tests/verify-package.cjs portable && node scripts/release-manifest.cjs",
+    "test": "node --test tests/*.test.cjs",
+    "test:release": "node --test tests/protocol.test.cjs tests/gwpad-service.test.cjs tests/wxauto-service.test.cjs tests/wechat-delivery-queue.test.cjs tests/source-lifecycle.test.cjs tests/hook-source.test.cjs tests/hook-holdback.test.cjs tests/hook-composition.test.cjs tests/decrypt-source.test.cjs tests/decrypt-recall.test.cjs tests/decrypt-spawn-error.test.cjs tests/recall-target.test.cjs",
+    "test:smoke": "node tests/electron-smoke.cjs",
+    "test:acceptance": "npm run test:release && npm run test:smoke"  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.dafuhao.desktop",
+    "productName": "大富豪",
+    "executableName": "Dafuhao",
+    "asar": true,
+    "directories": {
+      "output": "release/0.2.2"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "lib/gwpad-service.cjs",
+      "lib/renderer-protocol.cjs",
+      "lib/settings.cjs",
+      "lib/wechat-access.cjs",
+      "lib/wechat-delivery-queue.cjs",
+      "lib/wechat-manager.cjs",
+      "lib/wechat-sources.cjs",
+      "lib/hook-source.cjs",
+      "lib/hook-tools.cjs",
+      "lib/hook-errors.cjs",
+      "lib/defender-exclusion.cjs",
+      "lib/decrypt-source.cjs",
+      "lib/wxauto-service.cjs",
+      "pages/**",
+      "assets/**",
+      "resources/**",
+      "renderer/**",
+      "defaults.json",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/app.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "signExecutable": false
+    },
+    "nsis": {
+      "artifactName": "Dafuhao-${version}-${arch}-setup.${ext}",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "portable": {
+      "requestExecutionLevel": "user",
+      "artifactName": "Dafuhao-${version}-${arch}-portable.${ext}"
+    }
+  }
+}

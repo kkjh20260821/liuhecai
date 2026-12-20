@@ -1,0 +1,19 @@
+{
+  "policy": {
+    "version": "local-mark-six-reference-20261127-v1",
+    "oddsMode": "GROSS",
+    "rebateBasis": "ALL_STAKES",
+    "shareBasis": "OPERATOR_NET"
+  },
+  "draw": {"lotteryCode":"MACAU","issueNumber":"2026331","numbers":[1,2,3,4,5,10],"special":7},
+  "order": {
+    "id":"example-only",
+    "lotteryCode":"MACAU",
+    "issueNumber":"2026331",
+    "playCode":"TE_MA",
+    "status":"RECORDED",
+    "totalAmount":"20.00",
+    "configSnapshot":{"oddsA":"47","rebateEnabled":true,"rebateRate":"4","shareRate":"15"},
+    "items":[{"id":"example-win","selection":[7],"amount":"10.00"},{"id":"example-lose","selection":[8],"amount":"10.00"}]
+  }
+}

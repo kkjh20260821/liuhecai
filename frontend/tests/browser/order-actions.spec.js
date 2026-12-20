@@ -1,0 +1,168 @@
+import { test, expect } from '@playwright/test'
+import path from 'node:path'
+
+async function login(page) {
+  await page.goto('/sales')
+  await page.getByLabel('access', { exact: true }).fill(process.env.DEMO_ACCESS_CODE || 'local-demo-gate')
+  await page.getByRole('button', { name: '下一步', exact: true }).click()
+  await page.getByLabel('账号', { exact: true }).fill(process.env.DEMO_LOGIN || 'demo@example.test')
+  await page.getByLabel('密码', { exact: true }).fill(process.env.DEMO_PASSWORD || 'ChangeMe_12345')
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page).toHaveURL('/sales')
+  await expect(page.locator('.params strong').first()).not.toHaveText('—')
+}
+async function manual(page, items, person = 'manager', market = 'MACAU') {
+  const issue = (await (await page.request.get(`/api/current-issue?lotteryCode=${market}`)).json()).data.current
+  const payload = { requestId: crypto.randomUUID(), salespersonId: person, lotteryCode: market, issueNumber: issue, items }
+  const response = await page.request.post('/api/bets/tema', { data: payload })
+  expect(response.status()).toBe(201)
+  return { ...(await response.json()).data.order, payload }
+}
+const orderRow = (page, id) => page.locator(`[data-order-id="${id}"]`)
+
+test('item removal retries safely and removed manual submission cannot be recreated', async ({ page }) => {
+  expect((await page.request.post('/api/bets/tema/batch-delete', { data: { orderIds: ['unknown'] } })).status()).toBe(401)
+  await login(page)
+  const row = await manual(page, [{ number: 11, amount: '10' }, { number: 12, amount: '20' }])
+  await page.reload()
+  await orderRow(page, row.id).getByRole('button', { name: '查看投注子项' }).click()
+  const dialog = page.getByRole('dialog', { name: '投注子项' })
+  await expect(dialog.locator('tbody tr')).toHaveCount(2)
+  const attempts = []
+  await page.route('**/api/bets/tema/*/items/*?*', async route => {
+    if (route.request().method() !== 'DELETE') return route.continue()
+    attempts.push(route.request().url())
+    if (attempts.length === 1) { const result = await route.fetch(); expect(result.status()).toBe(200); return route.abort('failed') }
+    return route.continue()
+  })
+  await dialog.getByRole('button', { name: '删除子订单' }).first().click()
+  await page.getByRole('alertdialog', { name: '确认删除' }).getByRole('button', { name: '确定', exact: true }).click()
+  await expect(page.getByRole('alertdialog',{name:'确认删除',exact:true}).getByRole('alert')).toContainText('结果尚未确认')
+  await page.getByRole('alertdialog').getByRole('button', { name: '确定', exact: true }).click()
+  await expect(dialog.locator('tbody tr')).toHaveCount(1)
+  expect(attempts[0]).toBe(attempts[1])
+  expect((await (await page.request.get(`/api/bets/tema/${row.id}/items`)).json()).data[0].id).toBe(row.items[1].id)
+  await expect(dialog.locator('tbody')).toContainText('20')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: path.resolve('../docs/verification/local-order-items-mobile.png') })
+  await dialog.getByRole('button', { name: '删除子订单' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: '确定', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(orderRow(page, row.id)).toHaveCount(0)
+  const receipt = (await (await page.request.get(`/api/bets/manual/submissions/${row.requestId}`)).json()).data
+  expect(receipt.status).toBe('REMOVED')
+  const replay = await page.request.post('/api/bets/tema', { data: row.payload })
+  expect(replay.status()).toBe(409); expect((await replay.json()).code).toBe('BET_SUBMISSION_REMOVED')
+})
+
+test('insertion stays directly below anchor and a lost response cannot duplicate groups', async ({ page }) => {
+  await login(page)
+  const anchor = await manual(page, [{ number: 21, amount: '10' }])
+  const newer = await manual(page, [{ number: 22, amount: '10' }])
+  await page.reload()
+  const forbidden = await page.request.post(`/api/bets/quick/${anchor.id}/insert-after`, { headers: { Authorization: 'Bearer order-test-limited-session' }, data: { requestId: crypto.randomUUID(), rawText: '特码 23 各10' } })
+  expect(forbidden.status()).toBe(403)
+  await orderRow(page, anchor.id).getByRole('button', { name: '在此订单下方插入' }).click()
+  const dialog = page.getByRole('dialog', { name: '在此订单下方插入' })
+  const raw = '  特码 23 各10\n平码 24 各20  ', requests = []; let result
+  await dialog.getByLabel('插入订单原文').fill(raw)
+  await page.route('**/api/bets/quick/*/insert-after', async route => {
+    requests.push(route.request().postDataJSON())
+    if (requests.length === 1) { const response = await route.fetch(); expect(response.status()).toBe(201); result = (await response.json()).data; return route.abort('failed') }
+    return route.continue()
+  })
+  await dialog.getByRole('button', { name: '插入并入账' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('结果尚未确认')
+  await expect(dialog.getByLabel('插入订单原文')).toHaveValue(raw)
+  await dialog.getByRole('button', { name: '插入并入账' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(requests[1]).toEqual(requests[0]); expect(requests[0].rawText).toBe(raw)
+  await expect(orderRow(page, result.orderIds[1])).toBeVisible()
+  const ids = await page.locator('.order-list tbody tr[data-order-id]').evaluateAll(rows => rows.map(row => row.dataset.orderId))
+  expect(ids.slice(0, 4)).toEqual([newer.id, anchor.id, ...result.orderIds])
+  await page.reload()
+  await expect(orderRow(page, result.orderIds[0]).locator('.order-money').first()).toHaveText('10')
+  await expect(orderRow(page, result.orderIds[1]).locator('.order-money').first()).toHaveText('20')
+  await orderRow(page, result.orderIds[0]).getByRole('checkbox').check()
+  await page.getByRole('button', { name: '删除选中 (1)', exact: true }).click()
+  await page.getByRole('dialog', { name: '确认', exact: true }).getByRole('button', { name: '确定', exact: true }).click()
+  await expect(orderRow(page, result.orderIds[0])).toHaveCount(0)
+  await expect(orderRow(page, result.orderIds[1])).toBeVisible()
+})
+
+test('full report selects loaded rows only and keeps item inspection read-only', async ({ page }) => {
+  await login(page)
+  const person = (await (await page.request.post('/api/salespersons', { data: { name: '分页删除验收', shareRate: '0' } })).json()).data
+  for (let i = 0; i < 54; i++) await manual(page, [{ number: 30, amount: '0.10' }], person.id)
+  await page.reload(); await page.locator('.salesperson').filter({ hasText: person.name }).click()
+  await expect(page.locator('.order-list tbody tr[data-order-id]')).toHaveCount(50)
+  await page.getByRole('button', { name: '加载更多', exact: true }).click()
+  await expect(page.locator('.order-list tbody tr[data-order-id]')).toHaveCount(54)
+  const selected = page.locator('.order-list tbody tr[data-order-id]').last(), selectedId = await selected.getAttribute('data-order-id')
+  await selected.getByRole('checkbox').check()
+  await page.locator('.business-header').getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.locator('.order-list tbody tr[data-order-id]')).toHaveCount(54)
+  await expect(orderRow(page, selectedId).getByRole('checkbox')).toBeChecked()
+  await page.goto('/bet-details')
+  await page.getByLabel('业务员范围', { exact: true }).selectOption(person.id)
+  await page.getByRole('button', { name: '应用筛选', exact: true }).click()
+  await expect(page.locator('.table-heading')).toContainText('54 条单据')
+  await expect(page.locator('.order-list tbody tr[data-order-id]')).toHaveCount(50)
+  await page.getByRole('button', { name: '查看投注子项' }).first().click()
+  const detail = page.getByRole('dialog', { name: '投注子项' })
+  await expect(detail.locator('tbody tr')).toHaveCount(1)
+  await expect(detail.getByRole('button', { name: '删除子订单' })).toHaveCount(0)
+  await detail.getByRole('button', { name: '关闭', exact: true }).click()
+  await page.getByRole('checkbox', { name: '选择当前已加载的全部单据' }).check()
+  await page.getByRole('button', { name: '删除选中 (50)', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '删除选中的 50 条订单？' })
+  await dialog.getByRole('button', { name: '全部删除', exact: true }).click()
+  await expect(page.locator('.table-heading')).toContainText('4 条单据')
+  await expect(page.locator('.stat-strip')).toContainText('0.40')
+  const ledger = (await (await page.request.get(`/api/bets?lotteryCode=MACAU&salespersonId=${person.id}`)).json()).data
+  expect(ledger.total).toBe(4); expect(ledger.summary.amount).toBe('0.40')
+})
+
+test('current-scope confirmation detects changes and retry preserves subsequent arrivals', async ({ page }) => {
+  await login(page)
+  const person = (await (await page.request.post('/api/salespersons', { data: { name: '范围删除验收', shareRate: '0' } })).json()).data
+  const first = await manual(page, [{ number: 31, amount: '10' }], person.id)
+  await manual(page, [{ number: 32, amount: '20' }], person.id)
+  const hk = await manual(page, [{ number: 33, amount: '30' }], person.id, 'HONGKONG')
+  await page.reload(); await page.locator('.salesperson').filter({ hasText: person.name }).click()
+  await expect(page.locator('.table-heading')).toContainText('2 条单据')
+  await page.getByLabel('搜索原文', { exact: true }).fill('31')
+  await page.getByRole('button', { name: '查找', exact: true }).click()
+  await expect(orderRow(page, first.id)).toBeVisible()
+  await page.getByRole('button', { name: '删除全部', exact: true }).click()
+  await expect(page.locator('.order-error')).toContainText('先勾选')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: '清除搜索' }).click()
+  await page.getByRole('button', { name: '删除全部', exact: true }).click()
+  let dialog = page.getByRole('dialog', { name: '确认', exact: true })
+  await manual(page, [{ number: 34, amount: '40' }], person.id)
+  await dialog.getByRole('button', { name: '确定', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toContainText('范围已变化')
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await page.locator('.business-header').getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.locator('.table-heading')).toContainText('3 条单据')
+  await page.getByRole('button', { name: '删除全部', exact: true }).click()
+  dialog = page.getByRole('dialog', { name: '确认', exact: true })
+  await page.screenshot({ path: path.resolve('../docs/verification/local-order-delete-confirm.png') })
+  let requests = []
+  await page.route('**/api/bets/tema/current?*', async route => {
+    requests.push(route.request().url())
+    if (requests.length === 1) { const response = await route.fetch(); expect((await response.json()).data).toBe(3); return route.abort('failed') }
+    return route.continue()
+  })
+  await dialog.getByRole('button', { name: '确定', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toContainText('结果尚未确认')
+  const late = await manual(page, [{ number: 35, amount: '50' }], person.id)
+  await dialog.getByRole('button', { name: '确定', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(requests[0]).toBe(requests[1])
+  await expect(orderRow(page, late.id)).toBeVisible()
+  await expect(page.locator('.table-heading')).toContainText('1 条单据')
+  const hongkong = (await (await page.request.get(`/api/bets?lotteryCode=HONGKONG&salespersonId=${person.id}`)).json()).data
+  expect(hongkong.items.map(row => row.id)).toEqual([hk.id])
+})

@@ -1,0 +1,93 @@
+<script setup>
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { api } from '../api'
+import { identity } from '../state/account'
+import { accountNumber } from '../domain/accountDisplay'
+import { validateRenewalOptions, validateRenewalQuote, validateRenewalIntent, validateRenewalReceipt, renewalFeatureName, renewalFeatureDescription } from '../domain/membershipRenewal'
+import '../membership-renewal.css'
+
+const props=defineProps({account:{type:Object,required:true}})
+const emit=defineEmits(['close','purchased'])
+const dialog=ref(null),options=ref(null),quote=ref(null),intent=ref(null),receipt=ref(null),selectedCode=ref('')
+const optionsLoading=ref(false),quoteLoading=ref(false),intentLoading=ref(false),commitLoading=ref(false),commitAttempted=ref(false)
+const optionsError=ref(''),quoteError=ref(''),intentError=ref(''),commitError=ref(''),now=ref(Date.now()),intentRequest=ref(null),attemptPhase=ref('')
+const selectedPlan=computed(()=>options.value?.plans.find(p=>p.planCode===selectedCode.value))
+const mountedOwner=identity.account?.id,trigger=document.activeElement,isSelf=computed(()=>props.account.id===mountedOwner)
+const title=computed(()=>isSelf.value?'套餐续费':'为邀请代理续费')
+const dateFormatter=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'})
+const accountDateTime=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))?dateFormatter.format(new Date(v)):'—'
+const accountMoney=v=>Number.isFinite(Number(v))?Number(v).toFixed(2):'—'
+const intentExpired=computed(()=>Boolean(intent.value&&Date.parse(intent.value.validUntil)<=now.value))
+const intentSeconds=computed(()=>intent.value?Math.max(0,Math.ceil((Date.parse(intent.value.validUntil)-now.value)/1000)):0)
+const path=()=>`/api/invites/${props.account.id===mountedOwner?'self':encodeURIComponent(props.account.id)}`
+const storageKey=()=>`dfh-renewal-intent-v1:${mountedOwner}:${props.account.id}`
+let disposed=false,closing=false,generation=0,previousOverflow,timer=null
+const requests=new Map()
+function cancel(slot){const r=requests.get(slot);if(r){clearTimeout(r.timeout);r.controller.abort();requests.delete(slot)}}
+function resetRequests(){generation++;for(const s of [...requests.keys()])cancel(s)}
+function begin(slot,write=false){cancel(slot);const r={controller:new AbortController(),owner:mountedOwner,target:props.account.id,generation,timedOut:false,write};r.timeout=setTimeout(()=>{r.timedOut=true;r.controller.abort()},15000);requests.set(slot,r);return r}
+function current(slot,r){return !disposed&&!closing&&r.owner===identity.account?.id&&r.target===props.account.id&&r.generation===generation&&requests.get(slot)===r}
+function finish(slot,r){clearTimeout(r.timeout);if(requests.get(slot)===r)requests.delete(slot)}
+function failure(error,r,write=false){return r.timedOut||error?.name==='AbortError'?(write?'请求结果尚未确认；请使用原请求重试':'读取超时，请重试'):error instanceof Error?error.message:'请求失败，请重试'}
+function persistAttempt(phase,intentValue=intent.value){try{sessionStorage.setItem(storageKey(),JSON.stringify({request:intentRequest.value,intent:intentValue,selectedCode:selectedCode.value,optionsSnapshot:intentOptions.value,planSnapshot:intentPlan.value,phase}));attemptPhase.value=phase;return true}catch(_){intentError.value='无法安全保留购买请求，本次没有提交；请检查浏览器会话存储后重试';return false}}
+function clearPending(){try{sessionStorage.removeItem(storageKey())}catch(_){}}
+function requestId(){return globalThis.crypto?.randomUUID?.()||`renewal-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,12)}`}
+const intentOptions=ref(null),intentPlan=ref(null)
+function restoreIntent(){try{const saved=JSON.parse(sessionStorage.getItem(storageKey())||'null');if(!saved?.request||!saved?.optionsSnapshot||!saved?.planSnapshot)return;const plan=saved.planSnapshot;if(saved.optionsSnapshot.account?.id!==props.account.id||saved.optionsSnapshot.payer?.id!==mountedOwner)return;if(saved.intent)intent.value=validateRenewalIntent(saved.intent,{options:saved.optionsSnapshot,selectedPlan:plan,request:saved.request});options.value=saved.optionsSnapshot;intentRequest.value=saved.request;intentOptions.value=saved.optionsSnapshot;intentPlan.value=plan;selectedCode.value=plan.planCode;quote.value=intent.value||null;attemptPhase.value=saved.phase==='committing'?'committing':saved.phase==='locked'?'locked':'creating';commitAttempted.value=attemptPhase.value==='committing';if(!saved.intent){intentError.value='此前锁价请求结果尚未确认，请使用原请求重试。'}}catch(_){clearPending()}}
+async function loadOptions(){if(!mountedOwner||identity.account?.id!==mountedOwner||disposed||closing)return;resetRequests();options.value=null;quote.value=null;intent.value=null;receipt.value=null;intentRequest.value=null;selectedCode.value='';optionsError.value='';quoteError.value='';intentError.value='';commitError.value='';const r=begin('options');optionsLoading.value=true;try{const data=await api.get(path()+'/renewal-options',{signal:r.controller.signal});if(!current('options',r))return;options.value=validateRenewalOptions(data,props.account.id,mountedOwner);restoreIntent()}catch(e){if(current('options',r))optionsError.value=failure(e,r)}finally{if(current('options',r))optionsLoading.value=false;finish('options',r)}}
+async function selectPlan(code){if(intent.value||intentRequest.value||intentLoading.value||commitLoading.value)return;const plan=options.value?.plans.find(p=>p.planCode===code);if(!plan||options.value.unavailableReason||disposed||closing||identity.account?.id!==mountedOwner)return;selectedCode.value=code;quote.value=null;quoteError.value='';intentError.value='';const snapshot=options.value,r=begin('quote');quoteLoading.value=true;try{const data=await api.get(path()+'/renewal-quote?planCode='+encodeURIComponent(code),{signal:r.controller.signal});if(!current('quote',r)||code!==selectedCode.value||options.value!==snapshot)return;quote.value=validateRenewalQuote(data,snapshot,plan)}catch(e){if(current('quote',r)&&code===selectedCode.value)quoteError.value=e?.code==='CATALOG_CHANGED'?'套餐目录已更新，请重新读取套餐':failure(e,r)}finally{if(current('quote',r))quoteLoading.value=false;finish('quote',r)}}
+async function createIntent(){if(!quote.value||!selectedPlan.value||intentLoading.value||commitLoading.value||!quote.value.canAfford)return;if(intentRequest.value)return;intentRequest.value={planCode:selectedPlan.value.planCode,requestId:requestId(),catalogVersion:options.value.catalogVersion,membershipRevision:options.value.membershipRevision};intentOptions.value=options.value;intentPlan.value=selectedPlan.value;await retryIntentCreation()}
+async function retryIntentCreation(){if(!intentRequest.value||!intentOptions.value||!intentPlan.value||intentLoading.value||intent.value||commitLoading.value)return;intentLoading.value=true;intentError.value='';const r=begin('intent',true);try{if(!persistAttempt('creating',null))return;const data=await api.post(path()+'/renewal-intents',intentRequest.value,{signal:r.controller.signal});if(!current('intent',r))return;intent.value=validateRenewalIntent(data,{options:intentOptions.value,selectedPlan:intentPlan.value,request:intentRequest.value});quote.value=intent.value;persistAttempt('locked',intent.value)}catch(e){if(current('intent',r)){intentError.value=failure(e,r,true);persistAttempt('creating',null)}}finally{if(current('intent',r))intentLoading.value=false;finish('intent',r)}}
+function lockIntent(){return intentRequest.value?retryIntentCreation():createIntent()}
+async function commit(){if(!intent.value||!intentRequest.value||(!commitAttempted.value&&intentExpired.value)||commitLoading.value)return;commitLoading.value=true;commitError.value='';const r=begin('commit',true),body={quoteId:intent.value.quoteId,requestId:intentRequest.value.requestId};try{if(!persistAttempt('committing',intent.value))return;commitAttempted.value=true;const data=await api.post(path()+'/renew',{...body},{signal:r.controller.signal});if(!current('commit',r))return;receipt.value=validateRenewalReceipt(data,intent.value,intent.value.account.id);clearPending();emit('purchased',receipt.value)}catch(e){if(current('commit',r))commitError.value=failure(e,r,true)}finally{if(current('commit',r))commitLoading.value=false;finish('commit',r)}}
+function abandonExpiredIntent(){if(intent.value&&!commitAttempted.value){intent.value=null;quote.value=null;intentRequest.value=null;intentOptions.value=null;intentPlan.value=null;selectedCode.value='';attemptPhase.value='';clearPending()}}
+function close(force=false){if(!force&&(commitLoading.value||intentLoading.value))return;closing=true;resetRequests();emit('close')}
+function keyboard(e){if(!dialog.value||disposed||closing)return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();return}if(e.key!=='Tab')return;const els=[...dialog.value.querySelectorAll('button:not(:disabled),[tabindex="0"]')],first=els[0],last=els.at(-1);if(!first){e.preventDefault();dialog.value.focus();return}if(!dialog.value.contains(document.activeElement)){e.preventDefault();(e.shiftKey?last:first).focus()}else if(e.shiftKey&&(document.activeElement===first||document.activeElement===dialog.value)){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}
+async function radioKeys(e,index){const plans=options.value?.plans||[];let target;if(['ArrowRight','ArrowDown'].includes(e.key))target=(index+1)%plans.length;else if(['ArrowLeft','ArrowUp'].includes(e.key))target=(index+plans.length-1)%plans.length;else if(e.key==='Home')target=0;else if(e.key==='End')target=plans.length-1;else return;e.preventDefault();await selectPlan(plans[target].planCode);await nextTick();dialog.value?.querySelectorAll('.membership-plan-card')[target]?.focus()}
+watch(()=>identity.account?.id,id=>{if(id!==mountedOwner)close(true)},{flush:'sync'})
+watch(()=>props.account.id,()=>{if(!disposed)loadOptions()})
+onMounted(()=>{previousOverflow=document.body.style.overflow;document.body.style.overflow='hidden';document.addEventListener('keydown',keyboard,true);timer=setInterval(()=>now.value=Date.now(),1000);dialog.value?.querySelector('.membership-renewal-close')?.focus();loadOptions()})
+onBeforeUnmount(()=>{disposed=true;clearInterval(timer);resetRequests();document.removeEventListener('keydown',keyboard,true);if(document.body.style.overflow==='hidden')document.body.style.overflow=previousOverflow;nextTick(()=>{if(identity.account?.id===mountedOwner&&trigger?.isConnected)trigger.focus()})})
+</script>
+
+<template>
+  <Teleport to="body"><div class="membership-renewal-overlay" @click.self="close"><section ref="dialog" class="membership-renewal-dialog" role="dialog" aria-modal="true" aria-labelledby="membership-renewal-title" tabindex="-1">
+    <div class="membership-renewal-scroll"><button class="membership-renewal-close" type="button" aria-label="关闭续费窗口" @click="close">×</button>
+      <header class="membership-renewal-heading"><i aria-hidden="true">¥</i><div><small>MEMBERSHIP RENEWAL</small><h2 id="membership-renewal-title">{{title}}</h2><p>选择套餐并确认本地钱包购买条款</p></div></header>
+      <p id="membership-renewal-preview" class="membership-renewal-preview">本地钱包购买，不涉及第三方支付；锁价确认前不会扣款。</p>
+      <p v-if="optionsLoading" class="membership-renewal-loading" role="status">正在读取套餐信息…</p>
+      <div v-else-if="optionsError" class="membership-renewal-error" role="alert"><span>{{optionsError}}</span><button type="button" @click="loadOptions">重新读取套餐</button></div>
+      <template v-else-if="options">
+        <div class="membership-account-overview"><div><span>续费账号</span><strong>{{options.account.login}}</strong></div><div><span>当前套餐</span><strong>{{options.account.planName||'未开通套餐'}}</strong></div><div><span>当前到期</span><strong>{{accountDateTime(options.account.expiresAt)}}</strong></div><div><span>奖励钱包</span><strong>¥{{accountMoney(options.walletAmount)}}</strong></div></div>
+        <p v-if="!isSelf" class="membership-renewal-payer">代付账号：{{options.payer.login}}</p>
+        <div class="membership-section-title"><div><strong>选择续费套餐</strong><small>{{options.activePaid?'有效期内支持同套餐续费或升级，低价套餐到期后可购买':'选择套餐查看本地钱包购买金额'}}</small></div><em>{{options.plans.length}} 个可选套餐</em></div>
+        <p v-if="options.unavailableReason||!options.plans.length" class="membership-renewal-unavailable" role="status">{{options.unavailableReason||'当前没有可用套餐'}}</p>
+        <div v-else class="membership-plan-options" role="radiogroup" aria-label="选择续费套餐">
+          <button v-for="(plan,index) in options.plans" :key="plan.planCode" type="button" role="radio" class="membership-plan-card" :class="{selected:selectedCode===plan.planCode}" :aria-label="plan.planName+' ¥'+accountMoney(plan.price)" :aria-checked="selectedCode===plan.planCode" :tabindex="selectedCode?(selectedCode===plan.planCode?0:-1):index===0?0:-1" :disabled="!!intentRequest" @click="selectPlan(plan.planCode)" @keydown="radioKeys($event,index)">
+            <header><i aria-hidden="true">{{String(index+1).padStart(2,'0')}}</i><strong>{{plan.planName}}</strong><b>¥{{accountMoney(plan.price)}}</b></header><div class="membership-plan-metrics"><span><b>{{plan.durationDays}}</b><small>有效天数</small></span><span><b>{{accountNumber(plan.rankingLimit)}}</b><small>可查看条数</small></span><span><b>{{plan.permissions.length}}</b><small>功能权益</small></span></div><div class="membership-plan-features"><span v-for="feature in plan.permissions" :key="feature" :title="renewalFeatureDescription(feature)">✓ {{renewalFeatureName(feature)}}</span></div><em>{{selectedCode===plan.planCode?'已选择':'选择此套餐'}}</em>
+          </button>
+        </div>
+        <p v-if="!selectedPlan&&!options.unavailableReason" class="membership-select-hint">请选择套餐，读取费用报价</p>
+        <div v-if="selectedPlan" class="membership-checkout" :aria-busy="quoteLoading||intentLoading||commitLoading">
+          <section class="membership-benefit-detail"><header><div><span>已选套餐</span><strong>{{selectedPlan.planName}}</strong></div><b>{{selectedPlan.durationDays}} 天</b></header><dl><div><dt>套餐价格</dt><dd>¥{{accountMoney((intent||quote)?.planPrice||selectedPlan.price)}}</dd></div><div><dt>可查看条数</dt><dd>{{accountNumber(selectedPlan.rankingLimit)}} 条</dd></div><div><dt>预计到期</dt><dd>{{(intent||quote)?accountDateTime((intent||quote).expiresAt):'—'}}</dd></div></dl><div class="membership-all-features"><span v-for="feature in selectedPlan.permissions" :key="feature" :title="renewalFeatureDescription(feature)"><i aria-hidden="true">✓</i>{{renewalFeatureName(feature)}}</span></div></section>
+          <section class="membership-quote-summary" :class="{insufficient:(intent||quote)&&!(intent||quote).canAfford}"><header><span>{{intent?'锁定条款':'费用结算'}}</span><strong>{{(intent||quote)?.action==='UPGRADE'?'升级补差价':isSelf?'本人续费':'下级续费'}}</strong></header>
+            <p v-if="quoteLoading" class="membership-quote-loading" role="status">正在核算费用…</p><div v-else-if="quoteError" class="membership-renewal-error" role="alert"><span>{{quoteError}}</span><button type="button" @click="selectPlan(selectedCode)">重试报价</button></div>
+            <template v-else-if="intent||quote"><p><span>新套餐原价</span><strong data-quote-field="planPrice">¥{{accountMoney((intent||quote).planPrice)}}</strong></p><p v-if="(intent||quote).action==='UPGRADE'"><span>旧套餐剩余价值抵扣</span><strong class="rebate" data-quote-field="creditAmount">− ¥{{accountMoney((intent||quote).creditAmount)}}</strong></p><p><span>奖励钱包实付</span><strong data-quote-field="paymentAmount">¥{{accountMoney((intent||quote).paymentAmount)}}</strong></p><p><span>{{isSelf?'消费返利':'差额返佣'}}（{{Number((intent||quote).rewardRate||0).toFixed(2)}}%）</span><strong class="rebate" data-quote-field="rewardAmount">− ¥{{accountMoney((intent||quote).rewardAmount)}}</strong></p><p class="membership-net-cost"><span>{{isSelf?'实际成本':'返利后净成本'}}</span><strong data-quote-field="netCost">¥{{accountMoney((intent||quote).netCost)}}</strong></p><div class="membership-wallet-status"><span>当前可用 ¥{{accountMoney((intent||quote).walletAmount)}}</span><b>{{(intent||quote).canAfford?'余额充足':'钱包余额不足'}}</b></div><small v-if="intent">锁价剩余 {{intentSeconds}} 秒（至 {{accountDateTime(intent.validUntil)}}）</small><small v-else>下一步只创建锁价意图，尚不扣款。</small></template>
+            <p v-else class="membership-quote-loading">请选择套餐后读取费用…</p>
+          </section>
+        </div>
+        <p v-if="intentError" class="membership-renewal-error" role="alert"><span>{{intentError}}</span><button type="button" @click="lockIntent">使用原请求重试锁价</button></p>
+        <p v-if="commitError" class="membership-renewal-error" role="alert"><span>{{commitError}}</span><button type="button" @click="commit">使用原请求重试购买结果</button></p>
+        <p v-if="intent" class="membership-quote-policy">锁价条款由服务器保存，金额和到期时间以此为准。</p>
+        <div class="membership-catalog-reference"><span>目录版本 {{options.catalogVersion}}</span><span>钱包方式 ACCOUNT_WALLET</span><button type="button" :disabled="intentLoading||commitLoading||!!intent" @click="loadOptions">重新读取套餐</button></div>
+      </template>
+      <section v-if="receipt" class="membership-renewal-success" role="status"><h3>购买成功</h3><p>{{receipt.account?.login||receipt.account}} · 订单 {{receipt.orderNo}}</p><dl><dt>钱包实付</dt><dd>¥{{accountMoney(receipt.paymentAmount)}}</dd><dt>返利</dt><dd>¥{{accountMoney(receipt.rewardAmount)}}</dd><dt>新到期</dt><dd>{{accountDateTime(receipt.expiresAt)}}</dd><dt>购买后余额</dt><dd>¥{{accountMoney(receipt.walletAmount)}}</dd></dl><p>本地钱包购买成功；无需再次付款。</p></section>
+    </div>
+    <footer class="membership-renewal-footer"><button type="button" :disabled="commitLoading||intentLoading" @click="close">{{receipt?'关闭':'取消'}}</button>
+      <template v-if="receipt"><span class="membership-payment-unavailable" role="status">购买成功 · {{receipt.orderNo}}</span></template>
+      <template v-else-if="intent"><button v-if="intentExpired&&!commitError" type="button" class="membership-payment-unavailable" @click="abandonExpiredIntent">锁价已过期，重新报价</button><button v-else type="button" class="membership-payment-unavailable" :disabled="commitLoading" @click="commit">{{commitLoading?'正在确认…':intentExpired?'锁价已过期，重试原请求':`确认购买 · ¥${accountMoney(intent.paymentAmount)}`}}</button></template>
+      <template v-else-if="quote"><button type="button" class="membership-payment-unavailable" :disabled="!quote.canAfford||intentLoading||quoteLoading||!options.paymentAvailable" @click="lockIntent">{{intentLoading?'正在锁价…':!options.paymentAvailable?'本地钱包购买暂不可用':quote.canAfford?'锁定价格并继续':'钱包余额不足'}}</button></template>
+      <button v-else type="button" class="membership-payment-unavailable" disabled>请选择套餐</button>
+    </footer>
+  </section></div></Teleport>
+</template>

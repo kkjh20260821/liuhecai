@@ -1,0 +1,134 @@
+{
+  "catalogVersion": "dfh-observed-20261124-v1",
+  "catalogMode": "REFERENCE",
+  "observedAt": "2026-11-24T15:49:34.372Z",
+  "paymentAvailable": false,
+  "plans": [
+    {
+      "planCode": "TRIAL",
+      "planName": "试用套餐",
+      "price": "0.00",
+      "durationDays": 3,
+      "active": true,
+      "sortOrder": 0,
+      "rankingLimit": 99999,
+      "permissions": [
+        "ADMIN_REPLENISHMENT",
+        "AUTO_PROCESS",
+        "FREQUENCY_RANK",
+        "IMAGE_BET",
+        "ORDER_REVIEW",
+        "SALESPERSON_VIEW",
+        "WECHAT_AUTOMATION"
+      ]
+    },
+    {
+      "planCode": "BASIC",
+      "planName": "基础版",
+      "price": "399.00",
+      "durationDays": 31,
+      "active": true,
+      "sortOrder": 10,
+      "rankingLimit": 399,
+      "permissions": [
+        "ADMIN_REPLENISHMENT",
+        "AUTO_PROCESS",
+        "FREQUENCY_RANK",
+        "IMAGE_BET",
+        "ORDER_REVIEW",
+        "SALESPERSON_VIEW",
+        "WECHAT_AUTOMATION"
+      ]
+    },
+    {
+      "planCode": "PROFESSIONAL",
+      "planName": "会员版",
+      "price": "888.00",
+      "durationDays": 31,
+      "active": true,
+      "sortOrder": 20,
+      "rankingLimit": 888,
+      "permissions": [
+        "ADMIN_REPLENISHMENT",
+        "AUTO_PROCESS",
+        "FREQUENCY_RANK",
+        "IMAGE_BET",
+        "ORDER_REVIEW",
+        "SALESPERSON_VIEW",
+        "WECHAT_AUTOMATION"
+      ]
+    },
+    {
+      "planCode": "ENTERPRISE",
+      "planName": "专业版",
+      "price": "1888.00",
+      "durationDays": 31,
+      "active": true,
+      "sortOrder": 30,
+      "rankingLimit": 1888,
+      "permissions": [
+        "ADMIN_REPLENISHMENT",
+        "AUTO_PROCESS",
+        "FREQUENCY_RANK",
+        "IMAGE_BET",
+        "ORDER_REVIEW",
+        "SALESPERSON_VIEW",
+        "WECHAT_AUTOMATION"
+      ]
+    },
+    {
+      "planCode": "CUSTOM",
+      "planName": "企业版",
+      "price": "2888.00",
+      "durationDays": 31,
+      "active": true,
+      "sortOrder": 40,
+      "rankingLimit": 2888,
+      "permissions": [
+        "ADMIN_REPLENISHMENT",
+        "AUTO_PROCESS",
+        "FREQUENCY_RANK",
+        "IMAGE_BET",
+        "ORDER_REVIEW",
+        "SALESPERSON_VIEW",
+        "WECHAT_AUTOMATION"
+      ]
+    },
+    {
+      "planCode": "LEVEL_6",
+      "planName": "至尊版",
+      "price": "3888.00",
+      "durationDays": 31,
+      "active": true,
+      "sortOrder": 60,
+      "rankingLimit": 3888,
+      "permissions": [
+        "ADMIN_REPLENISHMENT",
+        "AUTO_PROCESS",
+        "FREQUENCY_RANK",
+        "IMAGE_BET",
+        "ORDER_REVIEW",
+        "SALESPERSON_VIEW",
+        "WECHAT_AUTOMATION"
+      ]
+    },
+    {
+      "planCode": "LEVEL_7",
+      "planName": "定制版",
+      "price": "8888.00",
+      "durationDays": 31,
+      "active": true,
+      "sortOrder": 70,
+      "rankingLimit": 888888,
+      "permissions": [
+        "ADMIN_REPLENISHMENT",
+        "AUTO_PROCESS",
+        "FREQUENCY_RANK",
+        "IMAGE_BET",
+        "ORDER_REVIEW",
+        "SALESPERSON_VIEW",
+        "WECHAT_AUTOMATION"
+      ]
+    }
+  ]
+}

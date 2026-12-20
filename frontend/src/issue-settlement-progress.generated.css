@@ -1,0 +1,51 @@
+/* Retained IssueSettlementDialog geometry; local additions in AdminIssueSettlement.vue. */
+.dfh-issue-operation.operation-mask{z-index:1300;box-sizing:border-box;background:0 0;border:0;width:100vw;max-width:none;height:100dvh;max-height:none;margin:0;padding:24px;font-family:inherit;position:fixed;inset:0}
+.dfh-issue-operation.operation-mask[open]{justify-content:center;align-items:center;display:flex}
+.dfh-issue-operation.operation-mask::backdrop{background:#14284066}
+.dfh-issue-operation .operation-panel{box-sizing:border-box;color:#263e59;background:#fff;border:1px solid #e5ebf3;border-radius:20px;width:min(520px,100%);max-height:calc(100dvh - 48px);padding:28px;overflow:auto;box-shadow:0 24px 80px #10223c30}
+.dfh-issue-operation .operation-heading{align-items:center;gap:14px;padding-right:24px;display:flex;position:relative}
+.dfh-issue-operation .operation-heading>div{min-width:0}
+.dfh-issue-operation .operation-panel small{color:#8492a5;letter-spacing:.4px;font-size:11px}
+.dfh-issue-operation .operation-panel h2{margin:6px 0 0;font-size:21px;font-weight:650;line-height:1.45}
+.dfh-issue-operation .operation-icon{color:#327bd5;background:#eef5ff;border-radius:15px;flex-shrink:0;place-items:center;width:50px;height:50px;font-size:25px;display:grid}
+.dfh-issue-operation .operation-icon svg{fill:none;stroke:currentColor;stroke-width:1.8px;stroke-linecap:round;stroke-linejoin:round;width:25px;height:25px}
+.dfh-issue-operation .operation-close{color:#97a4b5;font:inherit;cursor:pointer;background:0 0;border:0;border-radius:8px;width:32px;height:32px;font-size:25px;position:absolute;top:-8px;right:-8px}
+.dfh-issue-operation .operation-close:hover{color:#536b87;background:#f3f6fa}
+.dfh-issue-operation .operation-target{background:#f7f9fc;border:1px solid #e8edf4;border-radius:12px;align-items:center;gap:12px;margin:24px 0 18px;padding:16px 18px;display:flex}
+.dfh-issue-operation .operation-region{color:#3976b9;background:#e8f0fa;border-radius:11px;place-items:center;width:38px;height:38px;font-size:14px;font-weight:650;display:grid}
+.dfh-issue-operation .operation-target small{display:block}
+.dfh-issue-operation .operation-target strong{color:#263e59;font-variant-numeric:tabular-nums;letter-spacing:.5px;margin-top:5px;font-size:23px;display:block}
+.dfh-issue-operation .operation-target strong span{color:#8a98aa;margin-left:4px;font-size:12px;font-weight:400}
+.dfh-issue-operation .operation-description{color:#687d94;margin:18px 0;font-size:13px;line-height:1.85}
+.dfh-issue-operation .operation-note{color:#8492a5;margin:18px 0 0;font-size:12px;line-height:1.8}
+.dfh-issue-operation .operation-warning{color:#976b32;overflow-wrap:anywhere;background:#fff8ef;border:1px solid #f2e3ca;border-radius:10px;padding:13px 15px;font-size:13px;line-height:1.8}
+.dfh-issue-operation .operation-warning strong{font-size:12px;font-weight:600}
+.dfh-issue-operation .operation-warning p{color:#9d815c;margin:4px 0 0;font-size:12px}
+.dfh-issue-operation .operation-warning button{color:#246fc5;cursor:pointer;font:inherit;background:0 0;border:0;text-decoration:underline}
+.dfh-issue-operation .operation-progress{background:#f7f9fc;border:1px solid #e8edf4;border-radius:12px;margin:18px 0;padding:20px}
+.dfh-issue-operation .operation-progress strong{color:#327bd5;font-size:26px;font-weight:650}
+.dfh-issue-operation .operation-progress p{color:#7d8da2;margin:0;font-size:12px;line-height:1.7}
+.dfh-issue-operation .operation-progress progress{appearance:none;accent-color:#327bd5;background:#e5edf7;border:0;border-radius:8px;width:100%;height:8px;margin:16px 0 12px;display:block;overflow:hidden}
+.dfh-issue-operation .operation-progress progress::-webkit-progress-bar{background:#e5edf7}
+.dfh-issue-operation .operation-progress progress::-webkit-progress-value{background:#327bd5;border-radius:8px}
+.dfh-issue-operation .operation-progress progress::-moz-progress-bar{background:#327bd5;border-radius:8px}
+.dfh-issue-operation .operation-panel footer{border-top:1px solid #edf1f6;justify-content:flex-end;gap:10px;margin-top:24px;padding-top:20px;display:flex}
+.dfh-issue-operation .operation-panel footer button{color:#5b718d;cursor:pointer;background:#fff;border:1px solid #dce5f0;border-radius:9px;min-width:90px;padding:11px 20px;font-family:inherit;font-size:13px;font-weight:600}
+.dfh-issue-operation .operation-panel footer button:hover{background:#f4f7fc}
+.dfh-issue-operation .operation-panel footer button.primary{color:#fff;background:#2572d1;border-color:#2572d1;box-shadow:0 3px 8px #2572d11c}
+.dfh-issue-operation .operation-panel footer button.primary:hover{background:#1c62ba}
+.dfh-issue-operation .operation-panel button:disabled{opacity:.5;cursor:wait}
+.dfh-issue-operation .operation-panel button:focus-visible{outline-offset:3px;outline:3px solid #9cc8ff}
+.dfh-issue-operation .is-undo .operation-icon{color:#b17b35;background:#fff3e2}
+.dfh-issue-operation .is-undo footer button.primary{box-shadow:none;background:#ae7735;border-color:#ae7735}
+.dfh-issue-operation .is-undo footer button.primary:hover{background:#946129}
+.dfh-issue-operation .is-complete .operation-icon{color:#26996a;background:#e8f7ef}
+.dfh-issue-operation .is-complete .operation-progress strong{color:#26996a}
+.dfh-issue-operation .is-complete progress::-webkit-progress-value{background:#30a477}
+.dfh-issue-operation .is-complete progress::-moz-progress-bar{background:#30a477}
+@media (width<=480px){.dfh-issue-operation.operation-mask{padding:16px}}
+@media (width<=480px){.dfh-issue-operation .operation-panel{border-radius:16px;max-height:calc(100dvh - 32px);padding:22px 18px}}
+@media (width<=480px){.dfh-issue-operation .operation-panel h2{font-size:19px}}
+@media (width<=480px){.dfh-issue-operation .operation-icon{border-radius:13px;width:44px;height:44px}}
+@media (width<=480px){.dfh-issue-operation .operation-target{margin-top:20px;padding:14px}}
+@media (width<=480px){.dfh-issue-operation .operation-panel footer button{flex:1;padding:12px 14px}}

@@ -1,0 +1,15 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createDeletionTaskInbox,mergeDeletionTasks} from '../src/domain/deletionTasks.js'
+const job={id:'one',lotteryCode:'MACAU',issueNumber:'2026801',generation:1,revision:1,status:'QUEUED',prepared:false,fenced:false,completed:0,total:0,createdAt:'2026-11-28T00:00:00Z',updatedAt:'2026-11-28T00:00:00Z'}
+test('task inbox distinguishes background acknowledgement from final-result acknowledgement',()=>{
+ const inbox=createDeletionTaskInbox();inbox.ingest([job],'MACAU');assert.equal(inbox.next().id,'one');inbox.open('one');inbox.close(job);assert.equal(inbox.visible('MACAU').length,1);inbox.ingest([job],'MACAU');assert.equal(inbox.next(),undefined)
+ const complete={...job,status:'COMPLETED',revision:2};assert.deepEqual(inbox.ingest([complete],'MACAU'),['one']);assert.equal(inbox.next().id,'one');assert.equal(inbox.visible('MACAU').length,1);inbox.close(complete);assert.equal(inbox.visible('MACAU').length,0);inbox.ingest([complete],'MACAU');assert.equal(inbox.next(),undefined)
+})
+test('initial historical terminal tasks stay quiet while failed tasks retain an explicit entry',()=>{const inbox=createDeletionTaskInbox();inbox.ingest([{...job,status:'COMPLETED'},{...job,id:'cancelled',status:'CANCELLED'},{...job,id:'failed',status:'FAILED'}],'MACAU');assert.deepEqual(inbox.visible('MACAU').map(row=>row.id),['failed']);assert.equal(inbox.next(),undefined)})
+test('tasks merge revisions by immutable id without confusing two generations of one issue',()=>{
+ const newer={...job,id:'two',generation:2,createdAt:'2026-11-28T00:01:00Z',revision:10,status:'RUNNING',prepared:true,fenced:true,total:10,completed:4},merged=mergeDeletionTasks([newer],[job,{...newer,revision:9,completed:1}],'MACAU');assert.equal(merged[0].id,'two');assert.equal(merged[0].completed,4);assert.equal(merged.length,2)
+ for(const invalid of [[{...job,lotteryCode:'HONGKONG'}],[job,job],[{...newer,generation:3}],[{...job,completed:1}]])assert.throws(()=>mergeDeletionTasks([newer],invalid,'MACAU'))
+})
+test('cancelled observed task can notify once but never becomes a new confirmation',()=>{const inbox=createDeletionTaskInbox();inbox.ingest([job],'MACAU');inbox.open('one');inbox.close(job);const cancelled={...job,status:'CANCELLED',revision:2};inbox.ingest([cancelled],'MACAU');assert.equal(inbox.next().status,'CANCELLED');assert.equal(inbox.visible('MACAU').length,0);inbox.close(cancelled);inbox.reset();assert.equal(inbox.rows().length,0)})
+test('per-market pending notifications keep prior acknowledgement without opening another market task',()=>{const inbox=createDeletionTaskInbox();inbox.ingest([job],'MACAU');inbox.open(job.id);inbox.close(job);const hk={...job,id:'hk',lotteryCode:'HONGKONG'};inbox.ingest([hk],'HONG_KONG');assert.equal(inbox.next('MACAU'),undefined);assert.equal(inbox.next('HONG_KONG').id,'hk');inbox.ingest([{...job,status:'COMPLETED',revision:2}],'MACAU');assert.equal(inbox.next('HONG_KONG'),undefined);assert.equal(inbox.next('MACAU').id,'one');inbox.close({...job,status:'COMPLETED'});assert.equal(inbox.visible('MACAU').length,0)})

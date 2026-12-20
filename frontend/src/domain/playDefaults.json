@@ -1,0 +1,289 @@
+[
+    {
+        "playCode": "TE_MA",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 47,
+        "rebateRate": 4
+    },
+    {
+        "playCode": "PING_MA",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 7,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "PING_TE_WEI",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 1.8,
+        "rebateRate": 3
+    },
+    {
+        "playCode": "PING_TE_WEI",
+        "variantCode": "B",
+        "allowed": true,
+        "odds": 2,
+        "rebateRate": 5
+    },
+    {
+        "playCode": "PING_TE_XIAO",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 2,
+        "rebateRate": 6
+    },
+    {
+        "playCode": "PING_TE_XIAO",
+        "variantCode": "B",
+        "allowed": true,
+        "odds": 1.8,
+        "rebateRate": 3
+    },
+    {
+        "playCode": "SAN_ZHONG_SAN",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 600,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "SAN_ZHONG_ER",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 20,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "SAN_ZHONG_ER",
+        "variantCode": "B",
+        "allowed": true,
+        "odds": 100,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "ER_ZHONG_ER",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 60,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "TE_CHUAN",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 100,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "ER_ZHONG_TE",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 100,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "ER_ZHONG_TE",
+        "variantCode": "B",
+        "allowed": true,
+        "odds": 20,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "BU_ZHONG_4",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 1.8,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "BU_ZHONG_5",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 2,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "BU_ZHONG_6",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 2.5,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "BU_ZHONG_7",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 3,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "BU_ZHONG_8",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 3.5,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "BU_ZHONG_9",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 4,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "BU_ZHONG_10",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 5,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "BU_ZHONG_11",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 5.5,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "BU_ZHONG_12",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 7,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "BU_ZHONG_13",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 8.5,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "BU_ZHONG_14",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 10.5,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "BU_ZHONG_15",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 13,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "XIAO_LIAN_2",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 4,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "XIAO_LIAN_2",
+        "variantCode": "B",
+        "allowed": true,
+        "odds": 3.5,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "XIAO_LIAN_3",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 10,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "XIAO_LIAN_3",
+        "variantCode": "B",
+        "allowed": true,
+        "odds": 9,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "XIAO_LIAN_4",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 30,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "XIAO_LIAN_4",
+        "variantCode": "B",
+        "allowed": true,
+        "odds": 28,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "XIAO_LIAN_5",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 100,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "XIAO_LIAN_5",
+        "variantCode": "B",
+        "allowed": true,
+        "odds": 90,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "WEI_LIAN_2",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 3,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "WEI_LIAN_2",
+        "variantCode": "B",
+        "allowed": true,
+        "odds": 3,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "WEI_LIAN_3",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 7,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "WEI_LIAN_3",
+        "variantCode": "B",
+        "allowed": true,
+        "odds": 7,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "WEI_LIAN_4",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 16,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "WEI_LIAN_4",
+        "variantCode": "B",
+        "allowed": true,
+        "odds": 16,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "WEI_LIAN_5",
+        "variantCode": "A",
+        "allowed": true,
+        "odds": 47,
+        "rebateRate": 8
+    },
+    {
+        "playCode": "WEI_LIAN_5",
+        "variantCode": "B",
+        "allowed": true,
+        "odds": 47,
+        "rebateRate": 8
+    }
+]

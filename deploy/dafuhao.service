@@ -1,0 +1,21 @@
+[Unit]
+Description=Dafuhao webman API
+After=network.target mysql.service
+
+[Service]
+Type=simple
+User=dafuhao
+Group=dafuhao
+WorkingDirectory=/srv/dafuhao/backend
+ExecStart=/usr/bin/php /srv/dafuhao/backend/start.php start
+ExecReload=/usr/bin/php /srv/dafuhao/backend/start.php reload
+ExecStop=/usr/bin/php /srv/dafuhao/backend/start.php stop
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
