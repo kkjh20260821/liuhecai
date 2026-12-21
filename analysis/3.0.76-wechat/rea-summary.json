@@ -1,0 +1,77 @@
+{
+  "evidence_id": "ev_ad1a4d8c99d784a46d4e2ea854c4df17ba69eaf1102dbebdd35dd6e2a623e7e0",
+  "confidence": "derived",
+  "authority": "shipped-artifact",
+  "evidence_limitations": [
+    "Caller-selected source analysis leaves 7613 inventoried files outside analysis scope. Inventory identity covers the complete artifact; relationships through unselected sources remain unknown.",
+    "CommonJS and ESM binding relationships were recovered from inert syntax and resolved only within the inventoried artifact container.",
+    "Dynamic IPC channel expressions remain unresolved and are never paired by textual similarity.",
+    "Electron API identity follows proven lexical module aliases and structurally verified module-namespace interop. Other reassignments, dynamic selections, and visibly overwritten namespace members are unresolved; missing findings do not establish absence. Arbitrary call side effects and runtime registration are not evaluated.",
+    "Electron relationships are derived from inert syntax; runtime registration, reachability, defaults, and enforcement remain unproven.",
+    "Graph coverage is incomplete; unavailable facts remain explicit and must not be read as absence.",
+    "JavaScript and HTML were parsed as inert text; bundle bootstrap code was never executed.",
+    "Static imports, entrypoints, workers, endpoints, and storage relationships do not prove runtime execution.",
+    "Static paths and relationships may remain unresolved when expressions are dynamic or obfuscated.",
+    "Webpack/Rspack factories were recovered from AST literals; REA did not invoke push handlers or bundle bootstrap code."
+  ],
+  "root_artifact_sha256": "b7ce5f1a02ce2de388014946a8ab6ea973efb01d5e8d806e13b4323db39eb569",
+  "inventory_manifest_id": "agm_0eae2235909ae009bbb099fbede73ad59481c814650d6fff6d58ead73241b3e0",
+  "source_selection": {
+    "requested_paths": [
+      "package.json",
+      "electron/preload.js",
+      "electron/wechat-decrypt.js",
+      "electron/wechat-decrypt-startup.js",
+      "electron/wechat-decrypt-connection.js",
+      "electron/wechat-decrypt-history.js",
+      "electron/wechat-decrypt-events.js"
+    ],
+    "unselected_files": 7613
+  },
+  "summary": {
+    "browser_windows": 0,
+    "explicit_web_preferences": 0,
+    "preload_entrypoints": 0,
+    "context_bridge_apis": 1,
+    "exposed_api_members": 46,
+    "ipc": {
+      "operations": 71,
+      "literal_channels": 70,
+      "dynamic_channel_operations": 1,
+      "renderer_transmissions": 66,
+      "renderer_listeners": 5,
+      "main_handlers": 0,
+      "paired_renderer_transmissions": 0,
+      "ambiguous_renderer_transmissions": 0,
+      "unpaired_literal_renderer_transmissions": 66
+    },
+    "sender_validation_observations": 0,
+    "utility_processes": 0,
+    "resolved_utility_entrypoints": 0,
+    "native_addon_bindings": 0,
+    "resolved_native_addon_bindings": 0
+  },
+  "statistics": {
+    "relevant_files": 7620,
+    "nested_asar_containers": 0,
+    "text_bytes_read": 61707,
+    "invalid_utf8_files": 0,
+    "parsed_javascript_files": 6,
+    "visited_ast_nodes": 8882,
+    "findings": 127,
+    "modules": 0,
+    "parse_failures": 0
+  },
+  "limitations": [
+    "Caller-selected source analysis leaves 7613 inventoried files outside analysis scope. Inventory identity covers the complete artifact; relationships through unselected sources remain unknown.",
+    "CommonJS and ESM binding relationships were recovered from inert syntax and resolved only within the inventoried artifact container.",
+    "Dynamic IPC channel expressions remain unresolved and are never paired by textual similarity.",
+    "Electron API identity follows proven lexical module aliases and structurally verified module-namespace interop. Other reassignments, dynamic selections, and visibly overwritten namespace members are unresolved; missing findings do not establish absence. Arbitrary call side effects and runtime registration are not evaluated.",
+    "Electron relationships are derived from inert syntax; runtime registration, reachability, defaults, and enforcement remain unproven.",
+    "Graph coverage is incomplete; unavailable facts remain explicit and must not be read as absence.",
+    "JavaScript and HTML were parsed as inert text; bundle bootstrap code was never executed.",
+    "Static imports, entrypoints, workers, endpoints, and storage relationships do not prove runtime execution.",
+    "Static paths and relationships may remain unresolved when expressions are dynamic or obfuscated.",
+    "Webpack/Rspack factories were recovered from AST literals; REA did not invoke push handlers or bundle bootstrap code."
+  ]
+}
