@@ -23,7 +23,11 @@ const selectedPerson = ref('')
 const search = ref('')
 const filter = ref('')
 const exceptions = ref(false)
-const wx = computed(() => wechatSync.value.wxid)
+// A saved account scopes server-side settings only. It never changes the desktop connection.
+const savedAccounts = ref([])
+const managedAccount = ref('')
+const wx = computed(() => wechatSync.value.wxid || managedAccount.value)
+const marketLabels = { MACAU:'澳门', HONGKONG:'香港', MIXED:'港澳混合' }
 const channel = computed(() => wechatSync.value.service.channel)
 const qrChannel = computed(() => ['car','ipad'].includes(channel.value))
 const phase = computed(() => wechatSync.value.phase)
@@ -85,6 +89,7 @@ async function loadPage(before, options) {
   const page = await api.get(`/api/wechat/inbox?${query}`,options)
   if (options.signal.aborted) return
   rows.value = page.items
+  if (!wx.value) savedAccounts.value = [...new Set([...savedAccounts.value, ...page.items.map(row=>row.wx_account).filter(Boolean)])]
   nextCursor.value = page.nextCursor
   cursor.value = before
 }
@@ -99,6 +104,7 @@ async function loadDirectory(options) {
   } else {
     const data=await api.get('/api/wechat/bindings',options)
     if (options.signal.aborted) return
+    savedAccounts.value = [...new Set([...(data.wechatAccounts || []), ...savedAccounts.value])]
     people.value=data.salespersons
     groups.value=people.value.map(p=>({salespersonId:p.id,group_name:p.name,matchStatus:'waiting'}))
   }
@@ -222,6 +228,12 @@ function recall() {
   })
 }
 
+function chooseMarket(group, select) {
+  const next = select.value
+  // Keep showing the last saved value until the server confirms the new binding.
+  select.value = group.lotteryCode || ''
+  return setGroup(group, {lotteryCode: next})
+}
 function setGroup(group,patch) {
   return run(async options => {
     const target=group ? {salespersonId:group.salespersonId,group_id:group.group_id,generation:group.generation} : {all:true}
@@ -230,6 +242,13 @@ function setGroup(group,patch) {
     groups.value=result.items
     today.value=result.today
     review.value=null
+    if (group && 'lotteryCode' in patch) {
+      const saved = result.items.find(g=>g.group_id===group.group_id && g.salespersonId===group.salespersonId)
+      if (!saved || (saved.lotteryCode || '') !== patch.lotteryCode) throw new Error('彩种未保存，请刷新匹配后重试')
+      message.value = saved.lotteryCode
+        ? `${saved.group_name} 已保存为${marketLabels[saved.lotteryCode]}，请重新开启整群自动录单。`
+        : `${saved.group_name} 已清除彩种，整群自动录单已关闭。`
+    }
   })
 }
 // Refreshing the group list every five seconds must not reset an operator's choice.
@@ -239,7 +258,8 @@ watch([() => selected.value?.id, () => selectedWatch.value?.generation], () => {
   fallbackPlayCode.value = group?.fallbackPlayCode || ''
   review.value = null
 })
-watch(wx,()=>{selectedPerson.value=''})
+watch(() => wechatSync.value.wxid, id => { if (id) managedAccount.value='' })
+watch(wx,()=>{selectedPerson.value=''; message.value=error.value=''})
 watch([wx,exceptions,selectedPerson],()=>{
   requests.abort(); requests=new AbortController(); busy.value=refreshPending=false
   selectRow(null); rows.value=[]; history.value=[]; groups.value=[]; today.value={}
@@ -256,6 +276,8 @@ watch(() => identity.account?.id, account => {
   requests = new AbortController()
   stopPoll()
   busy.value = refreshPending = false
+  managedAccount.value=''
+  savedAccounts.value=[]
   rows.value = groups.value = people.value = history.value = []
   today.value={}
   selectedPerson.value=''
@@ -276,7 +298,7 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); stopPoll() 
     </header>
     <section class="inbox-panel source-status" aria-label="微信同步状态">
       <div><strong>微信自动采集</strong>{{ ({sqlite:'本机明文库',callback:'本机事件回调',decrypt:'本机数据库自动监听',hook:'微信进程监听',car:'车载扫码',ipad:'iPad 扫码'})[channel] || '未配置消息源' }}</div>
-      <div>{{ wx || '未确认微信身份' }} · {{ status }}</div>
+      <div>{{ wechatSync.wxid || '未确认微信身份' }} · {{ status }}</div>
       <div class="panel-actions">
         <RouterLink v-if="qrChannel && running" to="/wechat-qr">查看扫码同步</RouterLink>
         <button v-if="channel && !running" class="button button-light" @click="qrChannel ? router.push('/wechat-qr?start=1') : startCollect()">{{ qrChannel ? '扫码连接' : '开始采集' }}</button>
@@ -298,6 +320,12 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); stopPoll() 
       <div class="panel-heading">
         <h2>业务员与微信群 · 监听 {{ monitored }} / {{ groups.length }}</h2>
         <div class="panel-actions">
+          <label v-if="!wechatSync.wxid && savedAccounts.length">管理微信账号
+            <select v-model="managedAccount" :disabled="busy" aria-label="管理微信账号">
+              <option value="">全部收件（选择账号设置群）</option>
+              <option v-for="id in savedAccounts" :key="id" :value="id">{{ id }}</option>
+            </select>
+          </label>
           <input v-model="search" type="search" placeholder="搜索业务员或群 ID" aria-label="搜索业务员或群 ID" />
           <select v-model="filter" aria-label="匹配状态"><option value="">全部状态</option><option v-for="(name,key) in matchNames" :key="key" :value="key">{{ name }}</option></select>
           <button class="button button-light" :disabled="!wx || busy" @click="setGroup(null,{mode:'enabled'})">全部开启监听</button>
@@ -305,6 +333,8 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); stopPoll() 
           <button class="button button-light" :disabled="busy" @click="reload">刷新匹配</button>
         </div>
       </div>
+      <p v-if="!wx" class="source-note">{{ savedAccounts.length ? '选择上方管理微信账号，设置已匹配群的彩种。这里只修改服务器设置，不代表微信在线。' : '还没有已发现的群，请在桌面端开始采集并匹配群名，再刷新匹配。' }}</p>
+      <p v-else class="source-note">先在对应群的「彩种归属」选择澳门、香港或港澳混合，保存后再开启「整群自动录单」。混合群每个片段都要注明地区。</p>
       <p class="source-note">原文写明玩法时优先用原文。未写时使用群默认玩法；选择“仅按原文”时，缺少玩法的消息留待审核。修改默认玩法后需重新开启自动录单。</p>
       <div class="watch-scroll">
         <table class="watch-table">
@@ -312,13 +342,13 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); stopPoll() 
           <tbody><tr v-for="g in visibleGroups" :key="g.salespersonId" :class="{chosen:selectedPerson===g.salespersonId}">
             <td><button class="person-link" :title="g.group_id || '点击筛选收件'" :aria-pressed="selectedPerson===g.salespersonId" @click="selectedPerson=selectedPerson===g.salespersonId?'':g.salespersonId">{{ g.group_name }}</button></td>
             <td><span class="match" :data-match="g.matchStatus">{{ matchNames[g.matchStatus] }}</span></td>
-            <td><label class="market-binding"><select :value="g.lotteryCode || ''" :aria-label="`${g.group_name} 彩种归属`" :disabled="busy || !wx || !g.group_id" @change="setGroup(g,{lotteryCode:$event.target.value})"><option value="">未配置</option><option value="MACAU">澳门</option><option value="HONGKONG">香港</option><option value="MIXED">港澳混合（逐条注明）</option></select></label></td>
+            <td><label class="market-binding"><select :value="g.lotteryCode || ''" :aria-label="`${g.group_name} 彩种归属`" :disabled="busy || !wx || !g.group_id" @change="chooseMarket(g,$event.target)"><option value="">请选择彩种</option><option value="MACAU">澳门</option><option value="HONGKONG">香港</option><option value="MIXED">港澳混合（逐条注明）</option></select></label></td>
             <td><label class="market-binding"><select :value="g.fallbackPlayCode || ''" :aria-label="`${g.group_name} 默认玩法`" :disabled="busy || !wx || !g.group_id || !canReview" @change="setGroup(g,{fallbackPlayCode:$event.target.value || null})">
               <option value="">仅按原文</option>
               <optgroup v-for="(names,group) in playGroups" :key="group" :label="group"><option v-for="name in names" :key="name" :value="playCodes[name]">{{ name }}</option></optgroup>
             </select></label></td>
             <td><button role="switch" class="toggle" :aria-label="`${g.group_name} 监听`" :aria-checked="g.mode==='enabled'" :disabled="busy || !wx" @click="setGroup(g,{mode:g.mode==='enabled'?'paused':'enabled'})">{{ g.mode==='enabled'?'开启':'关闭' }}</button></td>
-            <td><button role="switch" class="toggle" :aria-label="`${g.group_name} 整群自动录单`" :aria-checked="!!g.autoSubmit" :disabled="busy || !wx || !g.group_id || !g.lotteryCode || (!g.autoSubmit && !canReview)" @click="setGroup(g,{autoSubmit:!g.autoSubmit})">{{ g.autoSubmit?'开启':'关闭' }}</button></td>
+            <td><button role="switch" class="toggle" :aria-label="`${g.group_name} 整群自动录单`" :aria-checked="!!g.autoSubmit" :disabled="busy || !wx || !g.group_id || !g.lotteryCode || (!g.autoSubmit && !canReview)" @click="setGroup(g,{autoSubmit:!g.autoSubmit})">{{ g.autoSubmit?'开启':g.group_id && !g.lotteryCode?'先选彩种':'关闭' }}</button></td>
             <td>{{ g.received || 0 }}</td><td>{{ g.recorded || 0 }}</td><td>{{ g.failed || 0 }}</td>
           </tr></tbody>
         </table>

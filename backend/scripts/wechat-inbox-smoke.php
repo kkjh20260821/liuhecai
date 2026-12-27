@@ -52,6 +52,7 @@ $marketRoot->update(function(array $state):array{
     return $state;
 });
 $marketWatch=array_values(array_filter($marketService->discover(['wx_account'=>'market-wx','rooms'=>[['group_id'=>'market@chatroom','group_name'=>'示例业务员一']], 'startedAt'=>time()-10800],'sqlite')['items'],fn($g)=>$g['salespersonId']==='1'))[0];
+inbox_check($marketService->bindings()['wechatAccounts']===['market-wx'],'网页版可选择当前业务账号已发现群的微信账号');
 $marketSettings=fn($watch,$patch)=>array_values(array_filter($marketService->saveGroup(array_replace(array_intersect_key($watch,array_flip(['wx_account','salespersonId','group_id','generation'])),$patch))['items'],fn($g)=>$g['salespersonId']==='1'))[0];
 try { $marketSettings($marketWatch,['autoSubmit'=>true]); throw new RuntimeException('enabled unconfigured market'); }
 catch(app\support\QuickParseException $e) { inbox_check($e->errorCode==='WECHAT_LOTTERY_REQUIRED','未配置彩种时拒绝开启整群自动录单'); }

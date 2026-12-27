@@ -62,6 +62,48 @@ async function noPairing(page, state) {
 }
 async function calls(page) { return page.evaluate(() => window.__workspaceOpenCalls || []) }
 
+test('web inbox saves a group market for an older desktop before enabling auto-submit', async ({ page }) => {
+  const state = await mockApi(page)
+  state.account.permissions.push('AUTO_PROCESS','BUSINESS_SALESPERSONS')
+  let group = { salespersonId:'1', group_id:'g@chatroom', group_name:'演示群', matchStatus:'matched', mode:'enabled', generation:'v0', lotteryCode:null, autoSubmit:false }
+  const writes = []
+  let rejectOnce = true
+  await page.route('**/api/wechat/**', async route => {
+    const req=route.request(), url=new URL(req.url())
+    const ok=data=>route.fulfill({json:{code:0,data}})
+    if(url.pathname.endsWith('/bindings'))return ok({wechatAccounts:['wx_demo'],salespersons:[{id:'1',name:'演示群'}],items:[]})
+    if(url.pathname.endsWith('/inbox'))return ok({items:[],nextCursor:null})
+    if(url.pathname.endsWith('/groups')){
+      if(req.method()==='PUT'){
+        const patch=req.postDataJSON()
+        if(rejectOnce){rejectOnce=false;return route.fulfill({status:409,json:{code:'WECHAT_BINDING_CHANGED',message:'请刷新匹配'}})}
+        writes.push(patch)
+        group={...group,...patch,generation:'v'+writes.length,autoSubmit:patch.autoSubmit??false}
+      }
+      return ok({items:[group],today:{}})
+    }
+    return route.fallback()
+  })
+  await page.goto('/wechat-inbox')
+  await page.getByRole('combobox',{name:'管理微信账号'}).selectOption('wx_demo')
+  const market=page.getByRole('combobox',{name:'演示群 彩种归属'})
+  const toggle=page.getByRole('switch',{name:'演示群 整群自动录单'})
+  await expect(toggle).toBeDisabled()
+  await market.selectOption('MACAU')
+  await expect(page.locator('.inbox-error')).toContainText('请刷新匹配')
+  await expect(market).toHaveValue('')
+  await expect(toggle).toBeDisabled()
+  for(const code of ['MACAU','HONGKONG','MIXED']){
+    await market.selectOption(code)
+    await expect(market).toHaveValue(code)
+    await expect(toggle).toHaveAttribute('aria-checked','false')
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-checked','true')
+  }
+  expect(writes.map(w=>w.lotteryCode??w.autoSubmit)).toEqual(['MACAU',true,'HONGKONG',true,'MIXED',true])
+  writes.forEach((w,i)=>expect(w).toMatchObject({wx_account:'wx_demo',group_id:'g@chatroom',salespersonId:'1',generation:'v'+i}))
+})
+
 test('ordinary browser entry returns home without mounting or submitting pairing', async ({ page }) => {
   const state = await mockApi(page)
   await page.goto(`${entry}?pairingId=must-not-be-used#not-a-pairing-token`)

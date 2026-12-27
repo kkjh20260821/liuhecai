@@ -245,7 +245,7 @@ final class WechatInboxService
                 }
                 $effectiveLottery=$hasLottery?$lotteryCode:($watch['lotteryCode']??null);
                 if ($auto===true && $effectiveLottery===null) {
-                    throw new QuickParseException('请先为该群选择澳门、香港或港澳混合','WECHAT_LOTTERY_REQUIRED',422);
+                    throw new QuickParseException('请先为该群选择澳门、香港或港澳混合。若客户端没有「彩种归属」，请在网页版「收件审核」选择管理微信账号，设置该群彩种后刷新匹配。','WECHAT_LOTTERY_REQUIRED',422);
                 }
                 $next=$watch;
                 if ($mode!==null) $next['mode']=$mode;
@@ -274,7 +274,10 @@ final class WechatInboxService
     {
         $state = $this->store->read();
         self::authorize($state);
-        return ['items'=>array_values($state['wechatBindings']), 'salespersons'=>array_values(array_map(
+        $observed=array_filter($state['wechatGroups']??[],static fn($group)=>!empty($group['observed']));
+        $accounts=array_values(array_unique(array_column($observed,'wx_account')));
+        sort($accounts,SORT_STRING);
+        return ['wechatAccounts'=>$accounts,'items'=>array_values($state['wechatBindings']), 'salespersons'=>array_values(array_map(
             fn($person) => ['id'=>(string)$person['id'], 'name'=>$person['name']],
             array_filter($state['salespersons'], [self::class, 'activePerson'])
         ))];

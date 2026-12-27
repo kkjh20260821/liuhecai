@@ -180,6 +180,11 @@ async function main() {
       check('仅建立业务员，自动发现十群，保留新首条，过滤历史、主账号和无关群')
       for(const name of names) {
         const toggle=page.getByRole('switch',{name:name+' 整群自动录单',exact:true})
+        const market=page.getByRole('combobox',{name:name+' 彩种归属',exact:true})
+        await expect(toggle).toBeDisabled()
+        await market.selectOption('MACAU')
+        await expect(market).toHaveValue('MACAU')
+        await expect(toggle).toBeEnabled()
         await toggle.click()
         await expect(toggle).toHaveAttribute('aria-checked','true')
       }
