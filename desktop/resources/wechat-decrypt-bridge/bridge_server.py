@@ -989,6 +989,25 @@ class Bridge:
         self.cursor: dict[str, tuple[int, int]] = {}  # table -> (last_create_time, last_local_id)
         self.contacts: dict[str, str] = {}
         self.rooms: dict[str, str] = {}
+        # SSE replay ring (last 500 events) — required for Last-Event-ID reconnect.
+        self.sse_ring: list[tuple[int, str]] = []
+        # Seq persistence: write to disk once per poll cycle, not per message.
+        self._dirty_seq: bool = False
+        # WAL mtime cache: skip apply_wal when the WAL file has not changed.
+        self._wal_mtimes: dict[str, float] = {}
+        # Files whose plaintext copy was updated this cycle (invalidate DB conn + Name2Id cache).
+        self._wal_applied: set[str] = set()
+        # Contact-file mtime cache: skip full contact reload when nothing changed.
+        self._contact_mtimes: dict[str, float] = {}
+        # Open plaintext SQLite connections, keyed by basename. Reused across cycles.
+        self._db_conns: dict[str, "sqlite3.Connection"] = {}
+        # Name2Id / session_names cache per plaintext file, cleared on WAL apply.
+        self._name2id_cache: dict[str, dict[int, str]] = {}
+        self._session_cache: dict[str, list[str]] = {}
+        # MD5-hex -> talker name, built from Name2Id session rows on first access.
+        self._digest_map_cache: dict[str, dict[str, str]] = {}
+        # MD5 -> talker reverse-lookup cache (brute-force fallback, rarely used).
+        self._talker_cache: dict[str, str] = {}
 
     # -- account / key ----------------------------------------------------
     def accounts(self) -> list[dict]:
@@ -1227,7 +1246,7 @@ class Bridge:
             tables = table_names(conn)
             for logical, actual in tables.items():
                 cols = column_names(conn, actual)
-                if logical in {"contact", "stranger"}:
+                if logical in {"contact", "stranger", "rcontact"} or (logical.startswith("rcontact") and "ext" not in logical):
                     user_col = pick_column(cols, "username", "UserName")
                     if not user_col:
                         continue
@@ -1275,12 +1294,10 @@ class Bridge:
                     pass
 
     def _load_contacts(self) -> None:
-        contacts: dict[str, str] = {}
-        rooms: dict[str, str] = {}
         if not self.work_dir or not os.path.isdir(self.work_dir):
             with self.lock:
-                self.contacts = contacts
-                self.rooms = rooms
+                self.contacts = {}
+                self.rooms = {}
             return
         files = os.listdir(self.work_dir)
         contact_files = []
@@ -1294,10 +1311,27 @@ class Bridge:
                 contact_files.append(path)
             elif "msg" in lowered or "message" in lowered:
                 message_files.append(path)
+        # Rebuild only when at least one contact DB has changed on disk.
+        all_paths = contact_files + message_files
+        new_mtimes = {}
+        changed = False
+        for path in all_paths:
+            try:
+                mt = os.path.getmtime(path)
+            except OSError:
+                mt = 0.0
+            new_mtimes[path] = mt
+            if self._contact_mtimes.get(path) != mt:
+                changed = True
+        if not changed and self.contacts:
+            return  # nothing changed; keep the existing contact/room dicts
+        contacts: dict[str, str] = {}
+        rooms: dict[str, str] = {}
         for path in contact_files:
             self._load_contact_file(path, contacts, rooms)
         for path in message_files:
             self._load_contact_file(path, contacts, rooms)
+        self._contact_mtimes = new_mtimes
         with self.lock:
             self.contacts = contacts
             self.rooms = rooms
@@ -1305,13 +1339,20 @@ class Bridge:
     # -- message polling --------------------------------------------------
     def _monitor_loop(self) -> None:
         while not self.stop_event.is_set():
+            found = 0
             try:
+                self._wal_applied.clear()
                 self._refresh_wal()
                 self._load_contacts()
-                self._poll_messages()
+                found = self._poll_messages()
             except Exception as exc:  # keep the loop alive
                 log(f"monitor error: {exc}")
-            self.stop_event.wait(self.POLL_SECONDS)
+            if self._dirty_seq:
+                self._save_seq()
+                self._dirty_seq = False
+            # Adaptive cadence: stay fast while traffic flows, back off when idle.
+            delay = 0.3 if found else self.POLL_SECONDS
+            self.stop_event.wait(delay)
 
     def _refresh_wal(self) -> None:
         if not self.account:
@@ -1325,6 +1366,13 @@ class Bridge:
                     if not name.endswith("-wal"):
                         continue
                     wal = os.path.join(base, name)
+                    # Skip WALs that have not changed since we last applied them.
+                    try:
+                        mtime = os.path.getmtime(wal)
+                    except OSError:
+                        continue
+                    if self._wal_mtimes.get(wal) == mtime:
+                        continue
                     rel = os.path.relpath(wal[:-4], self.account["directory"]).replace(os.sep, "_")
                     dst = os.path.join(self.work_dir, rel)
                     if os.path.exists(dst):
@@ -1333,38 +1381,68 @@ class Bridge:
                             resolved = self._key_for_db(original)
                             if resolved:
                                 key, raw = resolved
-                                apply_wal(self.profile, key, wal, dst, raw=raw)
+                                applied = apply_wal(self.profile, key, wal, dst, raw=raw)
                             else:
-                                apply_wal(self.profile, bytes.fromhex(self.key_hex), wal, dst, raw=self.key_mode == "raw")
+                                applied = apply_wal(self.profile, bytes.fromhex(self.key_hex), wal, dst, raw=self.key_mode == "raw")
+                            if applied:
+                                # Record that this plaintext file was updated so the
+                                # connection pool and Name2Id cache are invalidated.
+                                self._wal_applied.add(dst)
                         except Exception as extra:
                             log(f"wal apply {rel}: {extra}")
+                    # Update mtime regardless of apply outcome to avoid re-trying a
+                    # WAL that decrypt consistently fails on (e.g. wrong key variant).
+                    self._wal_mtimes[wal] = mtime
 
-    def _poll_messages(self) -> None:
+    def _poll_messages(self) -> int:
         import sqlite3
+        found = 0
+        current = set()
         for file in os.listdir(self.work_dir):
             if not is_message_db_file(file):
                 continue
             path = os.path.join(self.work_dir, file)
-            conn = None
+            current.add(file)
+            # WAL pages were merged into the plaintext copy this cycle: the pooled
+            # connection's page cache is stale, so drop it (and Name2Id caches).
+            if path in self._wal_applied:
+                self._drop_conn(file)
+            conn = self._db_conns.get(file)
+            if conn is None:
+                try:
+                    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+                except sqlite3.Error:
+                    continue
+                self._db_conns[file] = conn
             try:
-                conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
                 tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 if self.account and self.account["generation"] == "3x" and "MSG" in tables:
-                    self._poll_3x(conn, file)
+                    found += self._poll_3x(conn, file)
                 elif self.account and self.account["generation"] == "4x":
                     for table in tables:
                         if table.startswith("Msg_"):
-                            self._poll_4x(conn, table)
+                            found += self._poll_4x(conn, file, table)
             except sqlite3.Error:
-                continue
-            finally:
-                # Windows locks open files: a leaked read handle would wedge the
-                # decrypted copy (and the temp dir cleanup) forever.
-                if conn is not None:
-                    try:
-                        conn.close()
-                    except sqlite3.Error:
-                        pass
+                # Stale handle or corrupt copy: drop it so the next cycle reconnects.
+                self._drop_conn(file)
+        # Drop pooled connections for files that disappeared from work_dir.
+        for file in list(self._db_conns):
+            if file not in current:
+                self._drop_conn(file)
+        return found
+
+    def _drop_conn(self, file: str) -> None:
+        conn = self._db_conns.pop(file, None)
+        self._name2id_cache.pop(file, None)
+        self._session_cache.pop(file, None)
+        self._digest_map_cache.pop(file, None)
+        if conn is not None:
+            # Windows locks open files: a leaked read handle would wedge the
+            # decrypted copy (and the temp dir cleanup) forever.
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     def _seq_path(self) -> str:
         return os.path.join(self.data_dir, "seq.json")
@@ -1389,8 +1467,12 @@ class Bridge:
     def _emit(self, event: dict) -> None:
         with self.lock:
             self.sse_seq += 1
-            self._save_seq()
             payload = json.dumps(event, ensure_ascii=False)
+            # Maintain replay ring for SSE reconnect (Last-Event-ID). Keep last 500 events.
+            self.sse_ring.append((self.sse_seq, payload))
+            if len(self.sse_ring) > 500:
+                self.sse_ring = self.sse_ring[-500:]
+            self._dirty_seq = True
             for sid, send in list(self.sse_clients):
                 try:
                     send(f"id: {self.sse_seq}\nevent: message\ndata: {payload}\n\n")
@@ -1404,13 +1486,14 @@ class Bridge:
             return match.group(1).strip(), match.group(2).strip()
         return "", content.strip()
 
-    def _poll_3x(self, conn, file: str) -> None:
+    def _poll_3x(self, conn, file: str) -> int:
         last = self.cursor.get(file, (0, 0))
         rows = conn.execute(
             "SELECT localId, MsgSvrID, Type, SubType, CreateTime, IsSender, StrTalker, StrContent, CompressContent, BytesExtra "
             "FROM MSG WHERE (CreateTime, localId) > (?, ?) AND Type IN (1, 10000) ORDER BY CreateTime, localId LIMIT 500",
             last,
         ).fetchall()
+        emitted = 0
         for local_id, svr_id, msg_type, _sub, created, is_sender, talker, content, _compress, _extra in rows:
             if not content:
                 continue
@@ -1418,6 +1501,7 @@ class Bridge:
             is_group = talker.endswith("@chatroom")
             if msg_type == 10000:
                 self._emit_recall(local_id, svr_id, created, talker, body, file)
+                emitted += 1
                 continue
             display = body
             if is_group:
@@ -1440,6 +1524,8 @@ class Bridge:
                 "is_self_message": bool(is_sender), "is_group": is_group,
                 "message_id": f"{file}:{local_id}",
             })
+            emitted += 1
+        return emitted
 
     REVOKE_RE = re.compile(r"revokemsg[\s\S]{0,200}?newmsgid[=\"\\s>]+(\d+)", re.IGNORECASE)
 
@@ -1462,7 +1548,7 @@ class Bridge:
             "chat_profile": self.rooms.get(talker, self.contacts.get(talker, "")),
             "message_id": f"{file}:{local_id}",
         })
-    def _poll_4x(self, conn, table: str) -> None:
+    def _poll_4x(self, conn, file: str, table: str) -> int:
         cursor_key = table
         last = self.cursor.get(cursor_key, (0, 0))
         try:
@@ -1472,11 +1558,34 @@ class Bridge:
                 f"ORDER BY create_time, local_id LIMIT 500",
                 last,
             ).fetchall()
-            name_rows = {row[0]: row[1] for row in conn.execute("SELECT rowid, user_name FROM Name2Id")}
-            session_names = [row[0] for row in conn.execute("SELECT user_name FROM Name2Id WHERE is_session = 1")]
+            # Name2Id and session_names are stable between WAL applies: cache by file.
+            if file not in self._name2id_cache:
+                def _name_text(value) -> str:
+                    if isinstance(value, bytes):
+                        return value.decode("utf-8", "ignore").strip("\x00").strip()
+                    return (value or "").strip("\x00").strip() if isinstance(value, str) else ""
+                name_rows = {row[0]: _name_text(row[1]) for row in conn.execute("SELECT rowid, user_name FROM Name2Id")}
+                try:
+                    session_rows = [row[0] for row in conn.execute("SELECT user_name FROM Name2Id WHERE is_session = 1")]
+                except sqlite3.Error:
+                    session_rows = [row[0] for row in conn.execute("SELECT user_name FROM Name2Id")]
+                session_names = [name for name in (_name_text(v) for v in session_rows) if name]
+                self._name2id_cache[file] = name_rows
+                self._session_cache[file] = session_names
+                # Msg_<md5(talker)> reverse map: session names first, then known contacts/rooms.
+                digest_map = {hashlib.md5(name.encode()).hexdigest(): name for name in session_names}
+                for name in list(self.rooms) + list(self.contacts):
+                    digest_map.setdefault(hashlib.md5(name.encode()).hexdigest(), name)
+                self._digest_map_cache[file] = digest_map
         except sqlite3.Error:
-            return
-        table_talker = next((name for name in session_names if name.endswith("@chatroom")), "") or (session_names[0] if session_names else "") or self._talker_for_table(table)
+            return 0
+        name_rows = self._name2id_cache[file]
+        # Table name is Msg_<md5(talker)>: reverse lookup is authoritative and
+        # unambiguous even when one session DB file holds several conversations.
+        table_talker = self._digest_map_cache[file].get(table[4:] if table.startswith("Msg_") else table) \
+            or self._talker_for_table(table)
+        emitted = 0
+        my_wxid = self.account["label"] if self.account else ""
         for local_id, svr_id, _kind, sender_ref, created, content, compress_flag in rows:
             body = ""
             if compress_flag == 4 and content:
@@ -1493,21 +1602,23 @@ class Bridge:
                 continue
             username = table_talker
             is_group = username.endswith("@chatroom")
-            sender_id = ""
-            display = body
+            # 4.x stores sender in real_sender_id (rowid into Name2Id), never in content prefix.
+            # sender_ref may be NULL (0 / None) for system messages — skip those.
+            sender_id = name_rows.get(sender_ref or 0, "") if isinstance(sender_ref, int) else ""
             if is_group:
-                sender_id, display = self._split_group(body)
                 if not sender_id:
-                    sender_id = name_rows.get(sender_ref, "")
+                    continue  # no sender → system/recall message, skip
             else:
-                sender_id = username
-                if sender_id == (self.account["label"] if self.account else ""):
-                    continue
+                # 1-on-1: sender is the talker (other party) or ourselves.
+                if not sender_id:
+                    sender_id = username
+                if sender_id == my_wxid:
+                    continue  # outbound message, skip
             if not username or not sender_id:
                 continue
             self.cursor[cursor_key] = (created, local_id)
             self._emit({
-                "type": "文本", "username": username, "content": display,
+                "type": "文本", "username": username, "content": body,
                 "timestamp": int(created), "msg_id": str(svr_id or 0) or f"{created}{local_id:08d}",
                 "local_id": local_id, "sender_id": sender_id,
                 "sender_profile": self.contacts.get(sender_id, ""),
@@ -1515,16 +1626,23 @@ class Bridge:
                 "is_self_message": False, "is_group": is_group,
                 "message_id": f"{table}:{local_id}",
             })
+            emitted += 1
+        return emitted
 
     def _talker_for_table(self, table: str) -> str:
         """Msg_<md5(talker)> — reverse lookup via contact nicknames is ambiguous;
         the caller binds rooms by group name, so resolve through ChatRoom mapping."""
+        cached = self._talker_cache.get(table)
+        if cached is not None:
+            return cached
         digest = table[4:]
         for room in self.rooms:
             if hashlib.md5(room.encode()).hexdigest() == digest:
+                self._talker_cache[table] = room
                 return room
         for contact in self.contacts:
             if hashlib.md5(contact.encode()).hexdigest() == digest:
+                self._talker_cache[table] = contact
                 return contact
         return ""
 
@@ -1534,6 +1652,15 @@ class Bridge:
         self._save_seq()
         if self.monitor_thread and self.monitor_thread is not threading.current_thread():
             self.monitor_thread.join(timeout=5)
+        # Close all pooled connections before wiping the plaintext tree.
+        # Windows will not release file handles held by open SQLite connections,
+        # and shutil.rmtree would then leave files behind silently.
+        for file in list(self._db_conns):
+            self._drop_conn(file)
+        self._wal_mtimes.clear()
+        self._contact_mtimes.clear()
+        self._talker_cache.clear()
+        self._digest_map_cache.clear()
         # Decrypted chat history must not linger on disk. The plaintext tree is a
         # transient cache: wipe it on stop unless the operator explicitly opts out.
         if os.environ.get("DFH_BRIDGE_KEEP_PLAIN", "").strip() != "1":

@@ -1,0 +1,30 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+
+const nsh = fs.readFileSync(path.join(__dirname, '../scripts/installer-kill-running.nsh'), 'utf8')
+const pkg = require('../package.json')
+
+test('installer include replaces the default close loop and parks the uninstaller', () => {
+  assert.match(nsh, /!macro customCheckAppRunning/)
+  assert.match(nsh, /Page custom dfhAfterDirPage/)
+  assert.match(nsh, /!define DFH_APP_EXE "\$\{PRODUCT_FILENAME\}\.exe"/)
+  assert.match(nsh, /taskkill \/F \/IM "\$\{DFH_APP_EXE\}" \/T/)
+  assert.match(nsh, /Call dfhParkOldUninstaller/)
+  assert.match(nsh, /IfFileExists "\$INSTDIR\\Uninstall Dafuhao\.exe" dfh_park_still dfh_park_done/)
+  assert.doesNotMatch(nsh, /\$\{APP_EXECUTABLE_FILENAME\}/)
+  assert.doesNotMatch(nsh, /\$\{UNINSTALL_FILENAME\}/)
+  assert.doesNotMatch(nsh, /\$\{if\}/)
+  assert.doesNotMatch(nsh, /StartsWith\('\$INSTDIR'/)
+  assert.doesNotMatch(nsh, /findstr\.exe/)
+  assert.doesNotMatch(nsh, /\$\(appCannotBeClosed\)/)
+  assert.doesNotMatch(nsh, /taskkill \/F \/IM "\$\{DFH_UNINSTALLER\}"/)
+  assert.doesNotMatch(nsh, /taskkill \/F \/IM "Uninstall Dafuhao\.exe"/)
+})
+
+test('windows executable stays ASCII so the uninstaller filename stays writable', () => {
+  assert.equal(pkg.build.executableName, 'Dafuhao')
+  assert.equal(pkg.build.nsis.include, 'scripts/installer-kill-running.nsh')
+  assert.equal(pkg.build.productName, '大富豪')
+})

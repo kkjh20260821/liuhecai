@@ -1,16 +1,25 @@
 <script setup>
-import {computed,defineAsyncComponent,ref,watch} from 'vue'
-import provinces from '../data/securityChinaMap.json'
-import countryNames from '../data/securityCountryLabels.json'
+import {computed,defineAsyncComponent,ref,shallowRef,onMounted,watch} from 'vue'
 import {securityCategories,securityTime,securityClock,stripProvince,countryKey,countryLabel,provinceKey,locationLabel,securityEvents,securityBuckets,securitySubjects} from '../domain/adminSecurity'
 const SecurityWorldMap=defineAsyncComponent(()=>import('./SecurityWorldMap.vue'))
+// lazy-load large static map data — avoids bundling 590 KB into every admin page
+const provinces=shallowRef([])
+const countryNames=shallowRef([])
+onMounted(async()=>{
+  const [chinaData,countryData]=await Promise.all([
+    import('../data/securityChinaMap.json'),
+    import('../data/securityCountryLabels.json'),
+  ])
+  provinces.value=chinaData.default||chinaData
+  countryNames.value=countryData.default||countryData
+})
 const props=defineProps({monitor:Object,policy:Object,loading:Boolean}),emit=defineEmits(['refresh'])
 const hours=ref(24),region=ref(''),keyword=ref(''),selected=ref(''),mapMode=ref('world'),detailKind=ref(null),detailSubject=ref(''),detailPage=ref(1)
 const events=computed(()=>securityEvents(props.monitor,hours.value)),rejected=computed(()=>events.value.filter(e=>e.action==='REJECTED').length),observed=computed(()=>events.value.length-rejected.value),subjects=computed(()=>securitySubjects(events.value,props.monitor?.locations)),ips=computed(()=>subjects.value.filter(r=>r.type==='IP')),accounts=computed(()=>subjects.value.filter(r=>r.type==='ACCOUNT')),located=computed(()=>ips.value.filter(r=>r.location?.status==='LOCATED').length),enforced=computed(()=>props.policy?.publishedRules.filter(r=>r.mode==='ENFORCE').length||0)
 const regionName=code=>mapMode.value==='world'?countryLabel(code):code
 const counts=computed(()=>{const result={};for(const e of events.value)if(e.subjectType==='IP'){const l=props.monitor.locations[e.subject],key=mapMode.value==='world'?countryKey(l):provinceKey(l);result[key]=(result[key]||0)+1}return result})
 const rankings=computed(()=>Object.entries(counts.value).sort((a,b)=>b[1]-a[1])),categories=computed(()=>{const c={};for(const e of events.value)c[e.requestCategory]=(c[e.requestCategory]||0)+1;return Object.entries(c).sort((a,b)=>b[1]-a[1])})
-const regions=computed(()=>mapMode.value==='world'?[...new Set([...countryNames.map(c=>c.code),...Object.keys(counts.value),'UNKNOWN'])].map(code=>({code,name:countryLabel(code)})).sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')):[...provinces.filter(p=>p.name).map(p=>({code:stripProvince(p.name),name:p.name})),{code:'境外',name:'境外'},{code:'未知 / 内网',name:'未知 / 内网'}])
+const regions=computed(()=>mapMode.value==='world'?[...new Set([...countryNames.value.map(c=>c.code),...Object.keys(counts.value),'UNKNOWN'])].map(code=>({code,name:countryLabel(code)})).sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')):[...provinces.value.filter(p=>p.name).map(p=>({code:stripProvince(p.name),name:p.name})),{code:'境外',name:'境外'},{code:'未知 / 内网',name:'未知 / 内网'}])
 const metrics=computed(()=>[{key:'REJECTED',label:'实际拦截命中',value:rejected.value,unit:'次',note:'所选时段 · 已拒绝访问',symbol:'◈',color:'coral'},{key:'OBSERVED',label:'观察模式命中',value:observed.value,unit:'次',note:'所选时段 · 仅记录，未拦截',symbol:'◎',color:'gold'},{key:'IP',label:'异常来源 IP',value:ips.value.length,unit:'个',note:`${located.value} 个已定位 · ${ips.value.length-located.value} 个未知或内网`,symbol:'⌖',color:'cyan'},{key:'CATEGORY',label:'命中接口类别',value:categories.value.length,unit:'类',note:`${accounts.value.length} 个账号主体另行统计`,symbol:'▥',color:'purple'}])
 const detailIsList=computed(()=>['IP','CATEGORY'].includes(detailKind.value)&&!detailSubject.value),detailEvents=computed(()=>events.value.filter(e=>['REJECTED','OBSERVED'].includes(detailKind.value)?e.action===detailKind.value:detailKind.value==='IP'?e.subjectType==='IP'&&e.subject===detailSubject.value:detailKind.value==='CATEGORY'&&e.requestCategory===detailSubject.value).sort((a,b)=>Date.parse(b.time)-Date.parse(a.time))),detailTotal=computed(()=>detailIsList.value?detailKind.value==='IP'?ips.value.length:categories.value.length:detailEvents.value.length),detailPages=computed(()=>Math.max(1,Math.ceil(detailTotal.value/50))),pageSlice=items=>items.slice((detailPage.value-1)*50,detailPage.value*50)
 const buckets=computed(()=>securityBuckets(events.value,Date.parse(props.monitor?.generatedAt||new Date().toISOString()),hours.value)),chartMaximum=computed(()=>Math.max(3,...buckets.value.flatMap(b=>[b.rejected,b.observed])))

@@ -77,10 +77,29 @@ function bridgeCommand({ env, resourcesPath, userDataPath }) {
     return { cmd: exe, args: ['--port', '0'] }
   }
   const resourceRoots = [resourcesPath, path.join(resourcesPath, 'resources')]
-  const python = env.DFH_WECHAT_DECRYPT_PYTHON?.trim() || 'python'
+  const pythonOverride = env.DFH_WECHAT_DECRYPT_PYTHON?.trim()
+  const scriptForced = Boolean(env.DFH_WECHAT_DECRYPT_SCRIPT?.trim() || pythonOverride)
+
+  // Validate the override path before using it; a stale env var pointing to a
+  // removed Python installation should fall through to the packaged exe rather
+  // than immediately reporting ENOENT to the user.
+  let python = 'python'
+  if (pythonOverride) {
+    if (fs.existsSync(pythonOverride)) {
+      python = pythonOverride
+    } else {
+      // Override path is gone — warn in log but don't hard-fail; fall through.
+      // If a script was also forced we cannot fall through, so throw a clear error.
+      if (env.DFH_WECHAT_DECRYPT_SCRIPT?.trim()) {
+        throw safeError('DECRYPT_BRIDGE_MISSING',
+          `DFH_WECHAT_DECRYPT_PYTHON 指定的 Python 不存在：${pythonOverride}`)
+      }
+      // Otherwise silently ignore the stale override and auto-detect below.
+    }
+  }
+
   const script = resolveScript(env, resourceRoots, resourcesPath)
-  const scriptForced = Boolean(env.DFH_WECHAT_DECRYPT_SCRIPT?.trim() || env.DFH_WECHAT_DECRYPT_PYTHON?.trim())
-  if (scriptForced) {
+  if (scriptForced && python !== 'python') {
     if (!fs.existsSync(script)) throw safeError('DECRYPT_BRIDGE_MISSING', `未找到解密桥组件（${script}）`)
     return { cmd: python, args: [script, '--port', '0'], scriptDir: path.dirname(script) }
   }
@@ -97,7 +116,11 @@ function bridgeCommand({ env, resourcesPath, userDataPath }) {
     if (error.code) throw error
   }
   if (!fs.existsSync(script)) throw safeError('DECRYPT_BRIDGE_MISSING', `未找到解密桥组件（${script}）`)
-  return { cmd: python, args: [script, '--port', '0'], scriptDir: path.dirname(script) }
+  // Extract the script from the asar archive (or plain filesystem) to a real path
+  // before spawning Python. Python cannot open files inside an asar archive because
+  // asar is only transparent to Electron's patched fs, not to the OS or Python.
+  const runtimeScript = copyRuntimeFile(script, path.join(userDataPath, 'wechat-decrypt-runtime', 'bridge_server.py'))
+  return { cmd: python, args: [runtimeScript, '--port', '0'], scriptDir: path.dirname(runtimeScript) }
 }
 
 /** Parse one SSE frame block into {id,event,data}. */
@@ -120,7 +143,7 @@ function parseSseFrame(block) {
 /** Map a bridge SSE message to a WechatManager row. Returns null for non-text/invalid. */
 function mapDecryptMessage(msg, wxid) {
   if (!msg || typeof msg !== 'object') return null
-  if (msg.type !== '文本' || typeof msg.content !== 'string') return null
+  if (!['文本', '引用'].includes(msg.type) || typeof msg.content !== 'string') return null
   const content = msg.content.trim()
   if (!content || content.length < 2) return null
   if (/(<\?xml|<msg[ >])/i.test(content)) return null
@@ -131,18 +154,20 @@ function mapDecryptMessage(msg, wxid) {
   if (!username || username.includes('@openim')) return null
   const isGroup = username.endsWith('@chatroom')
   const group_id = isGroup ? username : 'private:' + username
-  let sender_id = typeof msg.sender_id === 'string' ? msg.sender_id : ''
+  let sender_id = typeof msg.sender_id === 'string' ? msg.sender_id.trim() : ''
   let body = content
   if (username === wxid) return null
   if (msg.is_self_message === true && !isGroup) return null
   if (isGroup) {
     const match = /^([^:\r\n@][^:\r\n]{0,127}):\r?\n([\s\S]+)$/.exec(content)
     if (match && accountPattern.test(match[1].trim())) { sender_id = match[1].trim(); body = match[2].trim() }
-    else sender_id = sender_id || username
+    // Do NOT fall back to username (group_id): that would cause sender_id===group_id
+    // and the message would be silently dropped below. Keep whatever sender_id the
+    // bridge provided, or leave it empty to fail the accountPattern check explicitly.
   } else {
-    sender_id = username
+    sender_id = sender_id || username
   }
-  if (!accountPattern.test(sender_id) || sender_id === group_id) return null
+  if (!sender_id || !accountPattern.test(sender_id) || sender_id === group_id) return null
   const msg_time = Number.isInteger(msg.timestamp) && msg.timestamp > 1e9 ? msg.timestamp : Math.floor(Date.now() / 1000)
   const numeric = typeof msg.msg_id === 'string' && /^[1-9]\d{0,19}$/.test(msg.msg_id) ? msg.msg_id : ''
   const msg_id = numeric || String(msg_time) + String((msg.local_id ?? 0) % 10000000000).padStart(8, '0')
@@ -281,7 +306,14 @@ class DecryptSource {
           if (line) this.log('[bridge] ' + line.slice(0, 300))
         }
       }
-      const onexit = code => fail(safeError('DECRYPT_BRIDGE_EXIT', `监听组件意外退出 code=${code}`))
+      const onexit = code => {
+        const tail = this.stderrTail || ''
+        let hint = ''
+        if (/No module named.{0,30}Crypto/i.test(tail)) hint = '：缺少 pycryptodome，请运行 pip install pycryptodome'
+        else if (/No module named/i.test(tail)) hint = '：Python 依赖缺失，请安装 pycryptodome（pip install pycryptodome）'
+        else if (tail.trim()) hint = '：' + tail.split('\n').filter(Boolean).pop()?.slice(0, 120)
+        fail(safeError('DECRYPT_BRIDGE_EXIT', `监听组件意外退出 code=${code}${hint}`))
+      }
     this.startReject = fail
       child.stdout.on('data', ondata)
       child.once('exit', onexit)
@@ -323,11 +355,16 @@ class DecryptSource {
     this.dataDir = path.join(this.userDataPath, 'wechat-decrypt-data')
     fs.mkdirSync(this.dataDir, { recursive: true })
     this.log(`📂 启动桥: ${cmd} ${args.join(' ')}`)
+    this.stderrTail = ''
     const child = this.child = spawn(cmd, args, {
       cwd: scriptDir, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
       env: { ...this.env, DFH_BRIDGE_TOKEN: this.token, DFH_BRIDGE_DATA_DIR: this.dataDir, PYTHONIOENCODING: 'utf-8' },
     })
-    child.stderr.on('data', chunk => this.log('[bridge:err] ' + chunk.toString('utf8').trim().slice(0, 300)))
+    child.stderr.on('data', chunk => {
+      const text = chunk.toString('utf8').trim()
+      this.stderrTail = (this.stderrTail + '\n' + text).slice(-400)
+      this.log('[bridge:err] ' + text.slice(0, 300))
+    })
     // spawn errors (ENOENT, EACCES, launch permission) surface only through the
     // child's 'error' event; an unhandled one crashes the whole main process.
     child.on('error', error => {

@@ -15,7 +15,8 @@
     "test": "node --test tests/*.test.cjs",
     "test:release": "node --test tests/protocol.test.cjs tests/gwpad-service.test.cjs tests/wxauto-service.test.cjs tests/wechat-delivery-queue.test.cjs tests/source-lifecycle.test.cjs tests/hook-source.test.cjs tests/hook-holdback.test.cjs tests/hook-composition.test.cjs tests/decrypt-source.test.cjs tests/decrypt-recall.test.cjs tests/decrypt-spawn-error.test.cjs tests/recall-target.test.cjs",
     "test:smoke": "node tests/electron-smoke.cjs",
-    "test:acceptance": "npm run test:release && npm run test:smoke"  },
+    "test:acceptance": "npm run test:release && npm run test:smoke"
+  },
   "devDependencies": {
     "electron": "45.6.1",
     "electron-builder": "26.18.0"

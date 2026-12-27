@@ -4,6 +4,7 @@ const { spawnSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
 const asar = require('@electron/asar')
 const { version, build } = require('../package.json')
+const { installerPayload } = require('../scripts/wrap-installer.cjs')
 const root = path.resolve(__dirname, '..')
 const release = path.resolve(root, build.directories.output)
 const sevenZip = process.env.DFH_7ZIP || 'C:\\Program Files\\7-Zip\\7z.exe'
@@ -22,11 +23,14 @@ async function main() {
   const testRoot = path.join(root, 'test-results')
   await fs.mkdir(testRoot, { recursive: true })
   const output = await fs.mkdtemp(path.join(testRoot, `package-${variant}-`))
-  const archivePaths = run(['l', '-slt', artifact]).split(/\r?\n/).filter(line => line.startsWith('Path = ') && line.endsWith('.7z')).map(line => line.slice(7))
+  const payloadBytes = variant === 'setup' ? installerPayload(await fs.readFile(artifact)) : null
+  const archive = payloadBytes ? path.join(output, 'installer.nsis.exe') : artifact
+  if (payloadBytes) await fs.writeFile(archive, payloadBytes)
+  const archivePaths = run(['l', '-slt', archive]).split(/\r?\n/).filter(line => line.startsWith('Path = ') && line.endsWith('.7z')).map(line => line.slice(7))
   if (archivePaths.length !== 1) throw Error('Expected exactly one embedded application archive')
   const entry = archivePaths[0]
   if (entry.includes('..') || path.isAbsolute(entry)) throw Error('Invalid archive entry')
-  run(['x', artifact, `-o${output}`, '-y', entry])
+  run(['x', archive, `-o${output}`, '-y', entry])
   const inner = path.join(output, ...entry.split(/[\\/]/))
   const nestedListing = run(['l', '-slt', inner])
   // NSIS 3.0.4.1 adds its standard helper to setup. Match the pre-existing
@@ -72,7 +76,7 @@ async function main() {
   if (await digest(path.join(payload, 'Dafuhao.exe')) !== await digest(path.join(release, 'win-unpacked/Dafuhao.exe'))) throw Error('Embedded executable mismatch')
   const nativeWechatResourcesIncluded = entries.includes('resources/wechat-decrypt/bridge_server.exe')
     && entries.includes('resources/wechat-decrypt/bridge-manifest.json')
-  const report = { passed: true, version, variant, artifact, sha256: await digest(artifact), asarSha256: asarHash, checkedFiles: expected.size, nsisHelperIncluded: helper, nativeWechatResourcesIncluded, output }
+  const report = { passed: true, version, variant, artifact, sha256: await digest(artifact), asarSha256: asarHash, checkedFiles: expected.size, installerBootstrapIncluded: Boolean(payloadBytes), nsisHelperIncluded: helper, nativeWechatResourcesIncluded, output }
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2))
   console.log(JSON.stringify(report, null, 2))
 }

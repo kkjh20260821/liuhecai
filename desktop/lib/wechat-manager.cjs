@@ -168,10 +168,17 @@ class WechatManager {
     if(this.paused || !this.authUntil || Date.now()>this.authUntil) throw Error('采集已暂停，请重投')
     const normalized=messages.map(m=>normalize(m,this.view.wxid))
     if(this.channel!=='sqlite' && normalized.length) {
-      // Old replay events must not rename an active room or create a false duplicate.
       const eligible=normalized.filter(m=>{
+        // Drop replay events (older than the room's watch start): they must never
+        // rename an active room or create a false duplicate during discover().
+        const active=this.watches.get(m.group_id)
+        if(active && m.msg_time<active.startedAt) return false
         const previous=this.observed.get(m.group_id)
-        const name=typeof m.group_name==='string'?m.group_name.trim():''
+        let name=typeof m.group_name==='string'?m.group_name.trim():''
+        // If the channel delivers an empty group_name but we have seen this room
+        // before, substitute the last known name so discover() can still run and
+        // the message is not permanently lost due to a missing display name.
+        if(!name && previous) { name=previous; m.group_name=previous }
         if(!name || !m.group_id || !String(m.group_id).endsWith('@chatroom')) return false
         const wanted=this.directory.some(g=>g.group_name===name || g.group_name===previous)
         return wanted || !previous
@@ -182,7 +189,12 @@ class WechatManager {
     const rows=[]
     for(const m of normalized) {
       const watch=this.watches.get(m.group_id)
-      if(!watch || m.msg_time<watch.startedAt || typeof m.group_name!=='string' || m.group_name.trim()!==watch.group_name) continue
+      if(!watch || m.msg_time<watch.startedAt) continue
+      // The watch entry carries the authoritative group name from the server
+      // directory, so a message with an empty or matching name is accepted as-is;
+      // only a conflicting non-empty name is rejected.
+      const reported=typeof m.group_name==='string'?m.group_name.trim():''
+      if(reported && reported!==watch.group_name) continue
       rows.push({...m,group_name:watch.group_name,watchOwner:watch.salespersonId,watchGeneration:watch.generation})
     }
     try { this.queue.enqueue(rows,this.channel,cursor,progressKey) }

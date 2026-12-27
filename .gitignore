@@ -86,3 +86,5 @@ test-results/
 /desktop/tests/recall-target.test.cjs
 /desktop/tests/source-lifecycle.test.cjs
 /desktop/tests/verify-package.cjs
+
+frontend/.esbuild-cache/

@@ -1,14 +1,18 @@
 <script setup>
-import {computed,ref} from 'vue'
-import sourceCountries from '../data/securityWorldMap.json'
+import {computed,ref,shallowRef,onMounted} from 'vue'
 import {countryLabel} from '../domain/adminSecurity'
 const props=defineProps({counts:{type:Object,required:true},selected:{type:String,default:''}}),emit=defineEmits(['select'])
-const zoom=ref('world'),countries=sourceCountries.map(c=>({...c,name:/^[A-Z]{2}$/.test(c.code)?countryLabel(c.code):c.name}))
-const maximum=computed(()=>Math.max(1,...Object.values(props.counts))),markers=computed(()=>countries.filter(c=>props.counts[c.code]))
+const zoom=ref('world'),countries=shallowRef([])
+onMounted(async()=>{
+  const src=await import('../data/securityWorldMap.json')
+  countries.value=(src.default||src).map(c=>({...c,name:/^[A-Z]{2}$/.test(c.code)?countryLabel(c.code):c.name}))
+})
+const maximum=computed(()=>Math.max(1,...Object.values(props.counts))),markers=computed(()=>countries.value.filter(c=>props.counts[c.code]))
 const fill=code=>props.counts[code]?`hsl(210 65% ${85-props.counts[code]/maximum.value*37}%)`:'#edf2f8'
 </script>
 <template>
- <div class="world-map">
+ <div v-if="!countries.length" class="world-map" style="height:300px;display:flex;align-items:center;justify-content:center;color:#aaa;font-size:13px">地图加载中…</div>
+ <div v-else class="world-map">
   <div class="world-controls"><span>点击国家 / 地区查看来源</span><button :aria-pressed="zoom==='world'" @click="zoom='world'">全球</button><button :aria-pressed="zoom==='asia'" @click="zoom='asia'">东南亚放大</button></div>
   <svg :viewBox="zoom==='asia'?'720 157 140 130':'0 0 1000 500'" role="group" aria-label="世界异常 IP 来源地图" :class="{zoomed:zoom==='asia'}">
    <g class="world-grid"><path v-for="n in 12" :key="n" :d="`M0 ${n*40}H1000 M${n*80} 0V500`"/></g>
