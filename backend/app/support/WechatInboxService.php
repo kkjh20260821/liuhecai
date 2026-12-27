@@ -228,7 +228,7 @@ final class WechatInboxService
         $hasPlay=array_key_exists('fallbackPlayCode',$input);
         $play=self::fallbackPlay($input['fallbackPlayCode']??null);
         if (($mode===null && $auto===null && !$hasLottery && !$hasPlay) || ($hasPlay && $all) || ($mode!==null && !in_array($mode,['enabled','paused','stopped'],true))
-            || ($auto!==null && ($all || !is_bool($auto)))
+            || ($auto!==null && (!is_bool($auto) || ($all && $hasLottery)))
             || ($hasLottery && ($all || !in_array($lotteryCode,[null,'MACAU','HONGKONG','MIXED'],true)))) {
             throw new \InvalidArgumentException('监听设置或群彩种无效');
         }
@@ -239,13 +239,17 @@ final class WechatInboxService
             foreach (WechatWatch::reconcile($state,$wx) as $key=>$watch) {
                 if ($person!==null && $watch['salespersonId']!==$person) continue;
                 $found=true;
-                if (($auto!==null || $hasLottery || $hasPlay) && (!$watch['group_id'] || $watch['group_id']!==($input['group_id']??null)
+                if (($auto!==null || $hasLottery || $hasPlay) && !$all && (!$watch['group_id'] || $watch['group_id']!==($input['group_id']??null)
                     || $watch['generation']!==($input['generation']??null))) {
                     throw new QuickParseException('群匹配或设置已变化，请刷新','WECHAT_BINDING_CHANGED',409);
                 }
                 $effectiveLottery=$hasLottery?$lotteryCode:($watch['lotteryCode']??null);
+                // In all-group mode, groups without a market binding are skipped
+                // instead of failing the whole batch: the operator's next step is
+                // precisely to give those groups a lottery code.
                 if ($auto===true && $effectiveLottery===null) {
-                    throw new QuickParseException('请先为该群选择澳门、香港或港澳混合。若客户端没有「彩种归属」，请在网页版「收件审核」选择管理微信账号，设置该群彩种后刷新匹配。','WECHAT_LOTTERY_REQUIRED',422);
+                    if (!$all) throw new QuickParseException('请先为该群选择澳门、香港或港澳混合。若客户端没有「彩种归属」，请在网页版「收件审核」选择管理微信账号，设置该群彩种后刷新匹配。','WECHAT_LOTTERY_REQUIRED',422);
+                    continue;
                 }
                 $next=$watch;
                 if ($mode!==null) $next['mode']=$mode;

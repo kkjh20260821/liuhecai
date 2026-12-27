@@ -248,6 +248,11 @@ function setGroup(group,patch) {
       message.value = saved.lotteryCode
         ? `${saved.group_name} 已保存为${marketLabels[saved.lotteryCode]}，请重新开启整群自动录单。`
         : `${saved.group_name} 已清除彩种，整群自动录单已关闭。`
+    } else if (!group && 'autoSubmit' in patch) {
+      const opened = result.items.filter(g=>g.autoSubmit).length
+      message.value = patch.autoSubmit
+        ? (opened ? `已为 ${opened} 个群开启整群自动录单（无彩种设置的群已跳过）。` : '没有设置彩种的群，无法开启自动录单，请先为各群选择彩种。')
+        : '已关闭全部整群自动录单。'
     }
   })
 }
@@ -330,6 +335,8 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); stopPoll() 
           <select v-model="filter" aria-label="匹配状态"><option value="">全部状态</option><option v-for="(name,key) in matchNames" :key="key" :value="key">{{ name }}</option></select>
           <button class="button button-light" :disabled="!wx || busy" @click="setGroup(null,{mode:'enabled'})">全部开启监听</button>
           <button class="button button-light" :disabled="!wx || busy" @click="setGroup(null,{mode:'paused'})">全部暂停监听</button>
+          <button v-if="canReview" class="button button-light" :disabled="!wx || busy" @click="setGroup(null,{autoSubmit:true})">一键开启自动录单</button>
+          <button v-if="canReview" class="button button-light" :disabled="!wx || busy" @click="setGroup(null,{autoSubmit:false})">一键关闭自动录单</button>
           <button class="button button-light" :disabled="busy" @click="reload">刷新匹配</button>
         </div>
       </div>
