@@ -26,8 +26,9 @@ final class CurrentDocumentStatistics
             $add=function(string $key,array $row,string $code,string $issue,string $text)use(&$sources,&$contexts,$owner,$account,$snapshot,$parserState,$contextIdentity){
                 if(mb_strlen($text)>60000)throw new AccountException('DOCUMENT_TOO_LARGE','留存原文超过60000字，无法提交完整统计',422);
                 $personId=(string)($row['salespersonId']??'manager');$person=null;foreach($snapshot['salespersons'] as $p)if((string)$p['id']===$personId){$person=$p;break;}
-                $contextKey=ParserRuleConfig::digest([$owner,$person,$personId,$code,$issue,$parserState['issueCatalog'],$parserState['zodiacConfigs']??[],$contextIdentity]);
-                $contexts[$contextKey]=['state'=>$parserState,'person'=>$person,'lotteryCode'=>$code,'issueNumber'=>$issue];
+                $fallbackPlay=$row['sourceFallbackPlayCode']??$row['input']['fallbackPlayCode']??'TE_MA';
+                $contextKey=ParserRuleConfig::digest([$owner,$person,$personId,$code,$issue,$fallbackPlay,$parserState['issueCatalog'],$parserState['zodiacConfigs']??[],$contextIdentity]);
+                $contexts[$contextKey]=['state'=>$parserState,'person'=>$person,'fallbackPlayCode'=>$fallbackPlay,'lotteryCode'=>$code,'issueNumber'=>$issue];
                 if(isset($sources[$key])){if($sources[$key]['rawText']!==$text||$sources[$key]['contextKey']!==$contextKey)throw new AccountException('DOCUMENT_SOURCE_CONFLICT','同来源批次原文或业务员上下文不一致，须先核对',409);$sources[$key]['orderIds'][]=$row['id'];return;}
                 $sources[$key]=['id'=>hash('sha256',$key),'ownerId'=>$owner,'account'=>$account['login'],'salespersonId'=>$personId,'salesperson'=>$row['salespersonName']??$person['name']??'未知业务员','lotteryCode'=>$code,'issueNumber'=>$issue,'rawText'=>$text,'createdAt'=>$row['createdAt']??null,'status'=>$row['status']??null,'orderIds'=>isset($row['id'])?[$row['id']]:[],'taskId'=>$row['taskId']??$row['quickTaskId']??null,'contextKey'=>$contextKey];
             };
@@ -69,7 +70,7 @@ final class CurrentDocumentStatistics
     private static function parse(array $context,string $raw):array
     {
         if(!$context['person'])return ['category'=>'SYSTEM_FAILURE','status'=>'PARSER_FAILURE','betCount'=>0,'totalAmount'=>null,'plays'=>[],'reasons'=>['SALESPERSON_NOT_FOUND'],'issues'=>[['reason'=>'SALESPERSON_NOT_FOUND','message'=>'来源业务员配置已不存在']]];
-        try{$trace=QuickTraceService::analyze($context['state'],$context['person'],['rawText'=>$raw,'defaultLotteryCode'=>$context['lotteryCode'],'issueNumber'=>$context['issueNumber']],60000)['trace'];$p=$trace['parseResult'];$plays=array_values(array_unique(array_column($p['clauses'],'playName')));$issues=[];
+        try{$trace=QuickTraceService::analyze($context['state'],$context['person'],['rawText'=>$raw,'fallbackPlayCode'=>$context['fallbackPlayCode']??'TE_MA','defaultLotteryCode'=>$context['lotteryCode'],'issueNumber'=>$context['issueNumber']],60000)['trace'];$p=$trace['parseResult'];$plays=array_values(array_unique(array_column($p['clauses'],'playName')));$issues=[];
             foreach($p['unresolvedBlocks'] as $block)$issues[]=['reason'=>$block['reason']??'UNKNOWN_CONTENT','message'=>$block['message']??'未完成解析','sourceSpan'=>$block['sourceSpan']??null];foreach($p['warnings'] as $warning)$issues[]=['reason'=>$warning['type']??'REVIEW','message'=>$warning['message']??'需核对','sourceSpan'=>$warning['sourceSpan']??null];
             $category=$trace['saveable']?'NORMAL':($trace['executableBetCount']>0?'REVIEW':($plays?'ERROR':'UNRECOGNIZED'));
             return ['category'=>$category,'status'=>$p['status'],'betCount'=>$trace['executableBetCount'],'totalAmount'=>$trace['executableTotal'],'plays'=>$plays,'reasons'=>array_values(array_unique(array_column($issues,'reason'))),'issues'=>$issues,'canonicalCommands'=>$trace['canonicalCommands'],'ruleSetVersion'=>$trace['ruleSetVersion']];

@@ -4,8 +4,11 @@ namespace app\support;
 /** Text grammar verified against saved source preview responses. Does not write orders. */
 final class QuickParser
 {
-    public const VERSION = 'observed-preview-20261128-v19';
-    public const EACH_MARKER = '(?:每个号码|每个数|每注|每组|各数|各肖|各尾|各)';
+    public const VERSION = 'observed-preview-20261228-v30';
+    public const EACH_MARKER = '(?:每个号码|每个数|每注|每组|各数|各号|各肖|各尾|各)';
+
+    private const ZODIAC='[鼠牛虎兔龙蛇马羊猴鸡狗猪]';
+    private const PACKED_ZODIAC='包[ \t]*'.self::ZODIAC;
 
     /** Shared by explanation and persistence; selection values come from this parser's segments. */
     public static function implicitPool(array $segment):bool
@@ -22,14 +25,54 @@ final class QuickParser
     }
 
     /** Returns only play prefixes established by captured preview responses. Bytes include trailing spaces. */
-    public static function playPrefix(string $line): ?array
+    public static function playPrefix(string $line, ?string $fallback=null): ?array
+    {
+        $prefix=self::parsePlay($line);
+        if(!$prefix && $fallback && preg_match('/^(连码|不中|生肖连|尾数连)(?=$|[ \t:：])/u',$line,$m)){
+            $code=PlayRules::codes()[$fallback];
+            $matches=match($m[1]){
+                '连码'=>in_array($code,['SAN_ZHONG_SAN','SAN_ZHONG_ER','ER_ZHONG_ER','TE_CHUAN','ER_ZHONG_TE'],true),
+                '不中'=>str_starts_with($code,'BU_ZHONG_'),
+                '生肖连'=>str_starts_with($code,'XIAO_LIAN_'),
+                '尾数连'=>str_starts_with($code,'WEI_LIAN_'),
+            };
+            if($matches)$prefix=['play'=>$fallback,'bytes'=>strlen($m[1]),'zodiacCount'=>null];
+        }
+        if($prefix && preg_match('/\G[ \t]*[:：]?[ \t]*/u',$line,$m,0,$prefix['bytes']))$prefix['bytes']+=strlen($m[0]);
+        return $prefix;
+    }
+
+    private static function parsePlay(string $line): ?array
     {
         if($conditional=QuickConditionalCombination::prefix($line))return $conditional;
-        if (preg_match('/^(一肖|六肖|七肖)(?=\s|[鼠牛虎兔龙蛇马羊猴鸡狗猪])\s*/u', $line, $match)) {
+        // A category alone does not identify the odds-bearing subtype.
+        if(preg_match('/^连码[ \t]*[:：]?[ \t]*(三中三|三中二|二全中|特串|二中特|二中二)[ \t]*/u',$line,$match)){
+            $name=['二中二'=>'二全中'][$match[1]]??$match[1];
+            return ['play'=>$name,'bytes'=>strlen($match[0]),'zodiacCount'=>null];
+        }
+        if(preg_match('/^(?:不中[ \t]*[:：]?[ \t]*)?(十[一二三四五]?|[四五六七八九]|1[0-5]|[4-9])不中/u',$line,$match)){
+            $name=ctype_digit($match[1])?PlayRules::name('BU_ZHONG_'.$match[1]):$match[1].'不中';
+            return ['play'=>$name,'bytes'=>strlen($match[0]),'zodiacCount'=>null];
+        }
+        if(preg_match('/^(生肖连|尾数连)[ \t]*[:：]?[ \t]*([二三四五2-5])((?:连[肖尾]|[肖尾]连|[肖尾]|连)?)/u',$line,$match)){
+            // A leading digit in a tail selection (e.g. 2尾3尾) is not a size declaration.
+            if(ctype_digit($match[2]) && !str_contains($match[3],'连') && $match[1]==='尾数连')return null;
+            if(str_contains($match[3],$match[1]==='生肖连'?'尾':'肖'))return null;
+            $size=['二'=>2,'三'=>3,'四'=>4,'五'=>5][$match[2]]??(int)$match[2];
+            $sizeName=['2'=>'二','3'=>'三','4'=>'四','5'=>'五'][(string)$size];
+            $name=$sizeName.($match[1]==='生肖连'?'肖连':'尾连');
+            return ['play'=>$name,'bytes'=>strlen($match[0]),'zodiacCount'=>null];
+        }
+        if(preg_match('/^平[ \t]*(?='.self::ZODIAC.')/u',$line,$match)){
+            return ['play'=>'平特肖','bytes'=>strlen($match[0]),'zodiacCount'=>null];
+        }
+        if (preg_match('/^(一肖|六肖|七肖)(?=\s|'.self::ZODIAC.')\s*/u', $line, $match)) {
             return ['play'=>'特码', 'bytes'=>strlen($match[0]), 'zodiacCount'=>['一肖'=>1,'六肖'=>6,'七肖'=>7][$match[1]]];
         }
         $aliases = array_merge(array_combine(array_keys(PlayRules::definitions()), array_keys(PlayRules::definitions())),
-            ['平特一肖'=>'平特肖','二中二'=>'二全中','二肖'=>'二肖连','三肖'=>'三肖连','四肖'=>'四肖连','五肖'=>'五肖连']);
+            ['平特一肖'=>'平特肖','二中二'=>'二全中','二肖'=>'二肖连','三肖'=>'三肖连','四肖'=>'四肖连','五肖'=>'五肖连',
+             '二连肖'=>'二肖连','三连肖'=>'三肖连','四连肖'=>'四肖连','五连肖'=>'五肖连',
+             '二连尾'=>'二尾连','三连尾'=>'三尾连','四连尾'=>'四尾连','五连尾'=>'五尾连']);
         uksort($aliases, fn($a,$b)=>mb_strlen($b)<=>mb_strlen($a));
         foreach ($aliases as $alias=>$name) if (str_starts_with($line,$alias)) {
             $after=substr($line,strlen($alias));
@@ -42,7 +85,9 @@ final class QuickParser
     private static function amountGroups(string $line, bool $explicitPlay,string $play='',array $lookup=[],array $blocked=[]): array
     {
         if(in_array($play,['特码','平码'],true)&&($priced=self::propertyPrices($line,$explicitPlay,$lookup,$blocked,$play))!==null)return $priced;
-        preg_match_all('/(.*?)(?:('.self::EACH_MARKER.'|包|共)[ \t]*-?[ \t]*('.QuickAmount::PATTERN.')(?:[ \t]*(?:元|块))?|('.QuickAmount::PATTERN.')[ \t]*(?:元|块))(?=\s|$|[,，])/u', $line, $matches, PREG_SET_ORDER|PREG_OFFSET_CAPTURE);
+        // Only an explicitly per-number 包生肖 clause can start without a separator.
+        $nextPacked=self::PACKED_ZODIAC.'[ \t]*(?:'.implode('|',QuickPropertySelection::PER_NUMBER).')';
+        preg_match_all('/(.*?)(?:('.self::EACH_MARKER.'|包|共)[ \t]*-?[ \t]*('.QuickAmount::PATTERN.')(?:[ \t]*'.QuickAmount::MARKED_UNIT.')?|('.QuickAmount::PATTERN.')[ \t]*(?:元|块))(?=\s|$|[,，]|'.$nextPacked.')/u', $line, $matches, PREG_SET_ORDER|PREG_OFFSET_CAPTURE);
         if (!$matches && $explicitPlay && preg_match('/^(.*?)\s+('.QuickAmount::PATTERN.')$/u', $line, $last)) {
             return [['start'=>0,'end'=>strlen($line),'selectionText'=>$last[1],'marker'=>'','cents'=>self::amount($last[2]),'amountStart'=>strlen($line)-strlen($last[2]),'amountEnd'=>strlen($line),'amountText'=>$last[2]]];
         }
@@ -105,7 +150,7 @@ final class QuickParser
         if(!in_array($maxRawLength,[20000,60000],true))throw new \InvalidArgumentException('内部解析长度上限无效');
         if (!is_string($raw) || trim($raw) === '' || mb_strlen($raw) > $maxRawLength) throw new QuickParseException('请填写不超过 '.$maxRawLength.' 字的原文');
         if(isset($input['autoRegionDetect'])&&!is_bool($input['autoRegionDetect']))throw new QuickParseException('地区识别开关必须为布尔值');
-        $normalized = trim(str_replace(["\r\n", "\r"], "\n", $raw));
+        $normalized = QuickEntrySyntax::displayText(trim(str_replace(["\r\n", "\r"], "\n", $raw)));
         $runtime=ParserRuleRuntime::prepare($state,$person,$raw);$document=$runtime['document'];$text=$document->text();
         $state=ParserRuleConfig::withSnapshot($state,$runtime['snapshot']);
         if($runtime['rejected']&&!$partial)throw new QuickParseException('原文命中拒绝词，整单不可执行','QUICK_RULE_REJECTED',422);
@@ -121,11 +166,16 @@ final class QuickParser
         $entryPlan=QuickEntrySyntax::plan(QuickEntryNotes::parserText($text,$entryNotes),$document);
         $declaredPlan=QuickDeclaredTotals::plan($entryPlan['text']);
         $market = self::market($input['fallbackLotteryCode'] ?? 'MACAU');
-        $play = '特码'; $hasExplicitPlay = false; $segments = []; $groups = []; $allItems = []; $booking = []; $region='DEFAULT';
+        $fallbackPlayCode=$input['fallbackPlayCode']??'TE_MA';
+        if(!is_string($fallbackPlayCode))throw new QuickParseException('默认玩法无效','PLAY_INVALID',422);
+        try{$play=PlayRules::name($fallbackPlayCode);}
+        catch(\InvalidArgumentException){throw new QuickParseException('默认玩法无效','PLAY_INVALID',422);}
+        $fallbackPlay=($input['requireExplicitPlay']??false)?null:$play;
+        $hasExplicitPlay = false; $segments = []; $groups = []; $allItems = []; $booking = []; $region='DEFAULT';
         $sharedPlaySpan=null;$sharedPlayStart=null;$sharedZodiacCount=null;$playTitlePending=false;$regionTitlePending=null;$headerTokens=[];$inheritedPlayFirst=false;
         $compoundState=null;$compoundHeaderPending=false;$lastPlaySpan=null;$conditionalAlias=null;$conditionalSpan=null;
         $headerTokens=$entryPlan['tokens'];
-        foreach (QuickHeaderPlan::lines($declaredPlan['text']) as $planned) {
+        foreach (QuickHeaderPlan::lines($declaredPlan['text'],$fallbackPlay) as $planned) {
             $line=$planned['text'];$lineOffset=$planned['start'];$lineSourceStart=QuickEntryNotes::lineStart($planned,$entryNotes);
             $lineOriginal = $line;$lineEnd=$lineOffset+strlen($line);$selectionOffset=$lineOffset;$playSpan=null;$explicitRegion=false;$prefixTokens=[];
             unset($analysis['compoundInvalidAmount']);
@@ -145,7 +195,13 @@ final class QuickParser
             }
             if (preg_match('/^(澳门|香港)\s*/u', $line, $match)) { $explicitRegion=true;$market = $match[1] === '香港' ? 'HONGKONG' : 'MACAU';$region=self::externalMarket($market);$prefixTokens[]=self::syntaxToken($document,'REGION',$selectionOffset,$selectionOffset+strlen($match[1]),$match[1]); $line = substr($line, strlen($match[0]));$selectionOffset+=strlen($match[0]); }
             $incomingCompound=self::takeCompoundPrefix($line,$selectionOffset,$document,$prefixTokens)??$incomingCompound;
-            $prefix=self::playPrefix($line); $zodiacCount=$prefix['zodiacCount']??($sharedPlaySpan?$sharedZodiacCount:null);
+            $prefix=$planned['play'];
+            if(!$prefix && preg_match('/^(连码|不中|生肖连|尾数连)/u',$line,$category)){
+                $hint=['连码'=>'三中三、三中二、二全中、特串或二中特','不中'=>'四不中至十五不中',
+                    '生肖连'=>'二肖连至五肖连','尾数连'=>'二尾连至五尾连'][$category[1]];
+                throw new QuickParseException('玩法“'.$category[1].'”缺少具体子玩法，请注明或选择'.$hint,'PLAY_SUBTYPE_REQUIRED',422);
+            }
+            $zodiacCount=$prefix?$prefix['zodiacCount']:($sharedPlaySpan?$sharedZodiacCount:null);
             if ($prefix) { $play=$prefix['play']; $hasExplicitPlay=true;$playSpan=$document->span($selectionOffset,$selectionOffset+strlen(rtrim(substr($line,0,$prefix['bytes']))));$prefixTokens[]=self::syntaxToken($document,'PLAY',$selectionOffset,$selectionOffset+strlen(rtrim(substr($line,0,$prefix['bytes']))),$play); $line=substr($line,$prefix['bytes']);$selectionOffset+=$prefix['bytes'];
                 $conditionalAlias=$prefix['conditionalAlias']??null;$conditionalSpan=$conditionalAlias?$playSpan:null;
                 if(!$incomingCompound&&!$compoundHeaderPending)$compoundState=null;
@@ -168,8 +224,10 @@ final class QuickParser
             $market=$regionPlan['market'];if($planned['scope'])$region=self::externalMarket($market);
             $issue = IssueCatalog::current($state,$market);
             $booking[self::externalMarket($market)] = $issue['issueNumber'];
-            $propertySnapshot=ParserRuleConfig::published($state);$propertyLookup=ParserRuleRuntime::numberSets($propertySnapshot);
-            $amountGroups=self::amountGroups($line,$hasExplicitPlay,$play,$propertyLookup,QuickPropertySelection::blocked($propertySnapshot,$propertyLookup));$pingmaZodiacLine=false;
+            $propertySnapshot=ParserRuleRuntime::forYear($state,ParserRuleConfig::published($state),(int)substr($issue['issueNumber'],0,4));
+            $marketState=ParserRuleConfig::withSnapshot($state,$propertySnapshot);$propertyLookup=ParserRuleRuntime::numberSets($propertySnapshot);
+            $blockedProperties=QuickPropertySelection::blocked($propertySnapshot,$propertyLookup);
+            $amountGroups=self::amountGroups($line,$hasExplicitPlay,$play,$propertyLookup,$blockedProperties);$pingmaZodiacLine=false;
             foreach($amountGroups as $groupIndex=>$amountGroup) {
                 if(isset($amountGroup['invalidBareTail'])){
                     $tail=$amountGroup['invalidBareTail'];
@@ -181,10 +239,25 @@ final class QuickParser
                     foreach($tail['tokens'] as [$type,$start,$end,$value])$headerTokens[]=self::syntaxToken($document,$type,$selectionOffset+$start,$selectionOffset+$end,$value);
                     continue;
                 }
+                // trim() treats a multibyte comma as a byte mask and can cut a fullwidth digit.
+                $selectionText=preg_replace('/^[ \t,，]+|[ \t,，]+$/u','',$amountGroup['selectionText']);
+                preg_match('/^[ \t,，]*/u',$amountGroup['selectionText'],$leading);
+                $valueOffset=$selectionOffset+$amountGroup['start']+strlen($leading[0]);$selectorTokens=[];
+                // 包龙各数5 selects 龙 as 特码; 龙包5 is still a package total.
+                $packedZodiac=$zodiacCount===null&&in_array($amountGroup['marker'],QuickPropertySelection::PER_NUMBER,true)
+                    &&preg_match('/^'.self::PACKED_ZODIAC.'$/uD',$selectionText);
                 // Observed source rule: a later implicit 各肖 group after 平特肖 becomes a 特码 package.
                 $groupPlay=$groupIndex>0 && ($play==='平特肖'&&$amountGroup['marker']==='各肖'||$play==='平码'&&$pingmaZodiacLine)?'特码':$play;
+                if($packedZodiac&&$play==='平特肖'&&($groupIndex>0||!$prefix))$groupPlay='特码';
                 $conditionalRoute=$conditionalAlias?QuickConditionalCombination::route($conditionalAlias,$amountGroup['selectionText']):null;
                 if($conditionalRoute)$groupPlay=$conditionalRoute['play'];
+                // Keep a postfix play local: it neither overrides an explicit title nor opens a pool for later lines.
+                $zodiacPostfix=count($amountGroups)===1&&!$prefix&&!$sharedPlaySpan&&!$conditionalAlias&&!$compoundState
+                    ?QuickCompoundSyntax::zodiacPostfix($selectionText,$amountGroup['marker']):null;
+                if($zodiacPostfix){$groupPlay=$zodiacPostfix['play'];$selectionText=$zodiacPostfix['selection'];}
+                if(!$hasExplicitPlay && !$zodiacPostfix && $fallbackPlay===null){
+                    throw new QuickParseException('原文未注明玩法，请选择本次玩法后重新预览','PLAY_REQUIRED',422);
+                }
                 $pingmaAlias=$groupPlay==='平码'&&(bool)preg_match('/[鼠牛虎兔龙蛇马羊猴鸡狗猪]/u',$amountGroup['selectionText']);
                 $aliasOffset=0;
                 if($pingmaAlias){
@@ -201,22 +274,32 @@ final class QuickParser
                 }
                 $rule=PlayRules::definitions()[$groupPlay]; $code=PlayRules::codes()[$groupPlay];
                 $context=PlayConfig::context($person,$code);
-                $context['zodiacConfig']=ParserRuleRuntime::zodiac($state,$issue['issueNumber']);
+                $context['zodiacConfig']=ParserRuleRuntime::zodiac($marketState,$issue['issueNumber']);
                 $context['parserIdentity']=$runtime['identity'];
+                $context['parserAnnualReference']=['year'=>$propertySnapshot['lotteryYear'],'hash'=>ParserRuleConfig::hash($propertySnapshot)];
+                if($amountGroup['marker']==='每组' && $rule['size']===1 && !$hasExplicitPlay){
+                    throw new QuickParseException('每组计价需要指定组合玩法，请核对具体子玩法','PLAY_SUBTYPE_REQUIRED',422);
+                }
                 if (!$context['allowed']) throw new QuickParseException('当前业务员不允许录入'.$groupPlay,'PLAY_DISABLED',409);
-                if ($amountGroup['marker']==='各尾' && $rule['kind']!=='尾数'
+                if ($amountGroup['marker']==='各号' && ($rule['kind']!=='号码' || $rule['size']!==1 || $zodiacCount>1)
+                    || $amountGroup['marker']==='各尾' && $rule['kind']!=='尾数'
                     || $amountGroup['marker']==='各肖' && $rule['kind']!=='生肖' && $groupPlay!=='特码') {
                     throw new QuickParseException('此计价范围与玩法的组合尚未验证');
                 }
                 $lineItems=[]; $sourceNumbers=[]; $zodiacExpansion=[]; $bankerSelectorCount=null;$propertySelection=null;$propertyScope=null;$propertyExpansion=[];
-                // trim() treats a multibyte comma as a byte mask and can cut a fullwidth digit.
-                $selectionText=preg_replace('/^[ \t,，]+|[ \t,，]+$/u','',$amountGroup['selectionText']);
-                preg_match('/^[ \t,，]*/u',$amountGroup['selectionText'],$leading);
-                $valueOffset=$selectionOffset+$amountGroup['start']+strlen($leading[0]);$selectorTokens=[];
+                $packedToken=null;
+                if($packedZodiac&&$groupPlay==='特码'&&!isset($propertyLookup[$selectionText])&&!in_array($selectionText,$blockedProperties,true)){
+                    $packedToken=self::syntaxToken($document,'PLAY',$valueOffset,$valueOffset+strlen('包'),'特码');
+                    $aliasOffset=strlen($selectionText)-strlen(ltrim(substr($selectionText,strlen('包'))));
+                }
                 if($aliasOffset){$selectionText=substr($selectionText,$aliasOffset);$valueOffset+=$aliasOffset;}
                 $cents=$amountGroup['cents']; $selectionAmounts=[];
                 $packageTotal=in_array($amountGroup['marker'],['包','共'],true)||$amountGroup['marker']===''&&($groupPlay==='特码'||!$pingmaAlias&&((bool)preg_match('/\p{Han}/u',$amountGroup['amountText'])||!empty($amountGroup['bareProperty'])));
                 $poolSyntax=QuickCompoundSyntax::selection($selectionText);$lateCompound=$latePrefixCompound;$groupPoolTokens=[];$unknownCompoundLabel=false;
+                if($zodiacPostfix){
+                    $groupPoolTokens[]=self::syntaxToken($document,'POOL_MARKER',$valueOffset+$zodiacPostfix['poolStart'],$valueOffset+$zodiacPostfix['poolEnd'],'复式');
+                    $groupPoolTokens[]=self::syntaxToken($document,'PLAY',$valueOffset+$zodiacPostfix['playStart'],$valueOffset+$zodiacPostfix['playEnd'],$groupPlay);
+                }
                 if($latePrefixCompound&&!$partial)throw new QuickParseException('新解析器已阻止入单：金额块之间的复式声明位置无效');
                 if($poolSyntax['markers']){
                     $unknownCompoundLabel=(bool)preg_match('/\p{Han}/u',substr($selectionText,0,$poolSyntax['markers'][0]['start']));
@@ -231,17 +314,19 @@ final class QuickParser
                     $selectionText=$poolSyntax['text'];
                 }
                 if($unknownCompoundLabel){$analysis['compoundHardUnsupported']=true;$analysis['compoundUnknown']=2;}
-                $declaredCompound=$compoundState!==null&&!$lateCompound;
+                $declaredCompound=($compoundState!==null||$zodiacPostfix!==null)&&!$lateCompound;
                 if($declaredCompound&&$rule['size']===1){$analysis['compoundInvalidUnknown']=1;$analysis['compoundInvalidAmount']=$cents/100;throw new QuickParseException('选择组不满足玩法约束：当前玩法不支持复式池');}
                 $zodiacPackage=!$packageTotal && $groupPlay==='特码' && ($amountGroup['marker']==='各肖' || ($zodiacCount!==null && $zodiacCount>1));
                 $packageZodiacs=$packageTotal&&$groupPlay==='特码'&&preg_match('/^[鼠牛虎兔龙蛇马羊猴鸡狗猪 \t,，]+$/u',$selectionText);
                 $numericPool=$rule['kind']==='号码'&&$rule['size']>1&&(bool)preg_match('/[鼠牛虎兔龙蛇马羊猴鸡狗猪]/u',$selectionText);
                 $conditionalTail=($conditionalRoute['shape']??null)==='TAIL';
                 if($rule['kind']==='号码'&&$groupPlay!=='特码'&&!str_contains($selectionText,'拖')&&!$numericPool&&!$conditionalTail&&!($groupPlay==='平码'&&str_contains($selectionText,'尾'))){
-                    $otherProperties=QuickPropertySelection::parse($selectionText,ParserRuleRuntime::numberSets(ParserRuleConfig::published($state)));
+                    $otherProperties=QuickPropertySelection::parse($selectionText,$propertyLookup);
                     if($otherProperties&&($rule['size']>1||array_filter($otherProperties['atoms'],fn($a)=>in_array($a['field'],['wave','numberSet'],true))))throw new QuickParseException('当前玩法只接受已验证的具体号码、生肖或尾数选择，不能直接使用波色或命名属性');
                 }
-                if($groupPlay==='特码'&&$zodiacCount===null&&!$zodiacPackage&&!$packageZodiacs&&!str_contains($selectionText,'拖')){$propertySnapshot=ParserRuleConfig::published($state);$propertyLookup=ParserRuleRuntime::numberSets($propertySnapshot);$propertySelection=QuickPropertySelection::parse($selectionText,$propertyLookup,QuickPropertySelection::blocked($propertySnapshot,$propertyLookup));}
+                if($groupPlay==='特码'&&$zodiacCount===null&&!$zodiacPackage&&!$packageZodiacs&&!str_contains($selectionText,'拖')){
+                    $propertySelection=QuickPropertySelection::parse($selectionText,$propertyLookup,$blockedProperties,marker:$amountGroup['marker']);
+                }
                 if($propertySelection){
                     $propertyScope=QuickPropertySelection::scope($propertySelection,$amountGroup['marker'],$packageTotal);$selectorTokens=$propertySelection['tokens'];$selections=[];$values=[];$heads=[];
                     $perSet=in_array($propertyScope,['EACH_NUMBER_SET','EACH_TAIL','EACH_ZODIAC'],true);
@@ -255,11 +340,11 @@ final class QuickParser
                     }
                     $sourceNumbers=$values;
                 }elseif ($zodiacCount!==null || $zodiacPackage || $packageZodiacs) {
-                    $selection=self::selectionDetails($selectionText,'生肖',$issue['issueNumber'],$state);$zodiacs=$selection['values'];$selectorTokens=$selection['tokens'];
+                    $selection=self::selectionDetails($selectionText,'生肖',$issue['issueNumber'],$marketState);$zodiacs=$selection['values'];$selectorTokens=$selection['tokens'];
                     if ($zodiacCount!==null && count($zodiacs)!==$zodiacCount) throw new QuickParseException('生肖数量与数量标记不一致');
                     $selections=[];
                     foreach ($zodiacs as $zodiac) {
-                        $numbers=self::values($zodiac,'号码',$issue['issueNumber'],$state);
+                        $numbers=self::values($zodiac,'号码',$issue['issueNumber'],$marketState);
                         $unit=$zodiacPackage?intdiv($cents,count($numbers)):$cents;
                         $remainder=$zodiacPackage?$cents%count($numbers):0;
                         if ($unit<1) throw new QuickParseException('生肖包额不足，分摊后每个号码须至少0.01元');
@@ -274,7 +359,7 @@ final class QuickParser
                 } else {
                     $parts=preg_split('/拖/u',$selectionText,-1,PREG_SPLIT_OFFSET_CAPTURE);
                     if(count($parts)>2)throw new QuickParseException('胆码与拖码格式无效');
-                    $numberPoolParser=fn($part)=>$numericPool||$conditionalTail?QuickConditionalCombination::numbers($part,$propertyLookup,!$conditionalTail||$declaredCompound):self::selectionDetails($part,$rule['kind'],$issue['issueNumber'],$state,!$declaredCompound);
+                    $numberPoolParser=fn($part)=>$numericPool||$conditionalTail?QuickConditionalCombination::numbers($part,$propertyLookup,!$conditionalTail||$declaredCompound):self::selectionDetails($part,$rule['kind'],$issue['issueNumber'],$marketState,!$declaredCompound);
                     $headData=count($parts)===2?$numberPoolParser($parts[0][0]):['values'=>[],'tokens'=>[]];$heads=$headData['values'];
                     if(count($parts)===2)$bankerSelectorCount=count($headData['tokens']);
                     $tailPart=end($parts);$tailData=$groupPlay==='平码'&&str_contains($tailPart[0],'尾')?QuickPingmaSelection::parse($tailPart[0],$propertyLookup):$numberPoolParser($tailPart[0]);$values=$tailData['values'];
@@ -312,7 +397,7 @@ final class QuickParser
                     $itemCents=$selectionAmounts[$selectionIndex]??$cents;
                     $yearZodiac=$context['zodiacConfig']['yearZodiac'];
                     $variant=($rule['kind']==='生肖'&&in_array($yearZodiac,$selection,true)||$rule['kind']==='尾数'&&in_array(0,$selection,true))?'B':'A';
-                    $odds=$variant==='B'?($context['oddsB']??$context['oddsA']):$context['oddsA'];
+                    $odds=$variant==='B'?$context['oddsB']:$context['oddsA'];
                     $rebate=$context['rebateEnabled']?($variant==='B'?($context['rebateRateB']??$context['rebateRate']):$context['rebateRate']):0;
                     if($odds===null)throw new QuickParseException('当前玩法赔率尚未配置','PLAY_CONFIG_MISSING',409);
                     $item=['selection'=>$selection,'amount'=>number_format($itemCents/100,2,'.',''),'cents'=>$itemCents,'odds'=>$odds,'rebateRate'=>$rebate??0,
@@ -331,6 +416,7 @@ final class QuickParser
                     'amountScope'=>$propertyScope??($packageTotal?'PACKAGE_TOTAL':($zodiacPackage?'EACH_ZODIAC':($rule['size']>1||$rule['kind']==='尾数'&&$amountGroup['marker']==='每注'?'EACH_COMBINATION':($rule['kind']==='尾数'?'EACH_TAIL':($rule['kind']==='生肖'?'EACH_ZODIAC':'EACH_NUMBER')))))];
                 $segmentIndex=array_key_last($segments);$segment=&$segments[$segmentIndex];
                 $segment['compoundDeclared']=$declaredCompound;
+                if($zodiacPostfix)$segment['commandName']=$groupPlay.' 复式';
                 if($conditionalRoute){$segment['conditionalRoute']=$conditionalRoute;$segment['conditionalAlias']=$conditionalAlias;$segment['conditionalSpan']=$conditionalSpan;if($conditionalRoute['review'])$analysis['conditionalReview']=true;}
                 if($pingmaAlias){$segment['tracePlay']='PING_MA_XIAO';$segment['tracePlayName']='平码生肖';$segment['commandName']='平码生肖';$segment['amountScope']=$packageTotal?'PACKAGE_TOTAL':($amountGroup['marker']==='各肖'||$amountGroup['marker']==='各'&&count($selectorTokens)>1?'EACH_ZODIAC':'EACH_NUMBER');}
                 if($groupPlay==='平码'&&str_contains($selectionText,'尾'))$segment['propertySelection']=true;
@@ -350,7 +436,7 @@ final class QuickParser
                 $sourceEnd=$planned['backfillPlay']?max($partEnd,$planned['backfillPlay']['end']):$partEnd;
                 $source=$document->provenance($sourceStart,$sourceEnd);
                 $segment['_declaredBodyStart']=$sourceStart;
-                $segment['sourceSpan']=$source['sourceSpan'];$segment['sourceSpans']=$source['sourceSpans'];$segment['region']=$region;
+                $segment['sourceSpan']=$source['sourceSpan'];$segment['sourceSpans']=$source['sourceSpans'];$segment['region']=$region;$segment['regionExplicit']=$explicitRegion||$planned['scope']!==null;
                 $evidence=[];
                 if($planned['scope']){
                     $scope=$planned['scope'];$title=$scope['title']['region'];
@@ -371,6 +457,7 @@ final class QuickParser
                 if($pingmaAlias)$segment['contextEvidence']=[];
                 if($latePrefixCompound){$segment['sourceSpan']=$document->span(max(0,$planned['rawStart']-1),$partEnd);$segment['contextEvidence']=$lastPlaySpan?[$lastPlaySpan]:[];}
                 $segment['selectors']=[];$segment['selectorValueCount']=0;$segment['tokens']=array_merge($groupIndex===0?$prefixTokens:[],$groupPoolTokens);
+                if($packedToken)$segment['tokens'][]=$packedToken;
                 foreach($selectorTokens as $token){
                     if(isset($token['compact'])){$compact=$document->span($valueOffset+$token['compact']['start'],$valueOffset+$token['compact']['end']);$segment['compactWarnings'][$compact['start'].':'.$compact['end']]=$compact;}
                     $provenance=$document->provenance($valueOffset+$token['start'],$valueOffset+$token['end']);
@@ -403,7 +490,7 @@ final class QuickParser
             }
             }
             $playTitlePending=false;$regionTitlePending=null;$compoundHeaderPending=false;
-            if($pingmaZodiacLine){$play='特码';$hasExplicitPlay=false;$sharedPlaySpan=null;$sharedPlayStart=null;$sharedZodiacCount=null;}
+            if($pingmaZodiacLine){$play=$fallbackPlay??'特码';$hasExplicitPlay=false;$sharedPlaySpan=null;$sharedPlayStart=null;$sharedZodiacCount=null;}
             } catch(QuickParseException $exception) {
                 if(!$partial)throw $exception;
                 [$segments,$groups,$allItems,$booking]=$saved;
@@ -485,7 +572,7 @@ final class QuickParser
     {
         $leading=strlen($text)-strlen(ltrim($text));$text=self::asciiDigits(trim($text));$values=[];$tokens=[];
         ParserRuleRuntime::zodiac($state,$issue);
-        $lookup=ParserRuleRuntime::numberSets(ParserRuleConfig::published($state));
+        $snapshot=ParserRuleRuntime::forYear($state,ParserRuleConfig::published($state),(int)substr($issue,0,4));$lookup=ParserRuleRuntime::numberSets($snapshot);
         if($kind==='生肖'){
             preg_match_all('/[鼠牛虎兔龙蛇马羊猴鸡狗猪]/u',$text,$matches,PREG_OFFSET_CAPTURE);$values=array_column($matches[0],0);
             foreach($matches[0] as [$value,$offset])$tokens[]=['field'=>'zodiac','value'=>$value,'start'=>$leading+$offset,'end'=>$leading+$offset+strlen($value),'numbers'=>$lookup[$value]??[]];
@@ -502,7 +589,7 @@ final class QuickParser
             $numeric=QuickNumberSyntax::numbers($text,$leading);$values=$numeric['values'];$tokens=$numeric['tokens'];
             $rest=preg_replace('/\d+|[\s,，、.\/-]+/u','',$text);
             // Source preview accepts an unrecognized text label before an otherwise complete numeric group.
-            if($allowLabel&&$rest!==''&&preg_match('/^[\p{Han}]+\s+\d/u',$text)&&!preg_match('/[\d.]/u',$rest))$rest='';
+            if($allowLabel&&$rest!==''&&!self::playPrefix($rest)&&!preg_match('/^(?:连码|不中|生肖连|尾数连)/u',$rest)&&preg_match('/^[\p{Han}]+\s+\d/u',$text)&&!preg_match('/[\d.]/u',$rest))$rest='';
             foreach($values as $value)if($value<1||$value>49)throw new QuickParseException('选择组不满足玩法约束');
         }
         if(!$values||$rest!=='')throw new QuickParseException('选择内容、玩法或快捷属性不受支持');

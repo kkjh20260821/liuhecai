@@ -52,6 +52,7 @@ final class SettlementReviewService
         $snapshot['issueCatalog']['markets'][$t['lotteryCode']]['current']=$t['issueNumber'];
         unset($snapshot['lotteryManagement'],$snapshot['issueSettings']['openingManagedIssues']);
         $person=QuickTraceService::person($snapshot,$r['order']['salespersonId']);
+        if(!empty($r['order']['sourceFallbackPlayCode']))$input['fallbackPlayCode']=$r['order']['sourceFallbackPlayCode'];
         $parsed=QuickTraceService::analyze($snapshot,$person,$input+['defaultLotteryCode'=>$t['lotteryCode']]);
         foreach($parsed['groups'] as $g)if($g['lotteryCode']!==$t['lotteryCode']||$g['issueNumber']!==$t['issueNumber'])throw new AccountException('REVIEW_SCOPE_CHANGED','复核不能生成其他彩种或期次的单据',409);
         $trace=&$parsed['trace'];$trace['traceCheck']=ParserRuleConfig::digest([$t['id'],$r['reviewCheck'],$trace['traceCheck']]);

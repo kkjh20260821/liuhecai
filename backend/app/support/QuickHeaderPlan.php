@@ -4,7 +4,7 @@ namespace app\support;
 /** Source-observed standalone headers, with byte ranges in the shared MappedText. */
 final class QuickHeaderPlan
 {
-    public static function lines(string $text): array
+    public static function lines(string $text,?string $fallbackPlay=null): array
     {
         $lines=[];$titles=[];$firstPlay=null;
         foreach(preg_split('/[\n;；]+/u',$text,-1,PREG_SPLIT_OFFSET_CAPTURE) as [$raw,$rawStart]){
@@ -18,7 +18,7 @@ final class QuickHeaderPlan
                 $body=substr($body,strlen($match[0]));
             }
             $leading=QuickCompoundSyntax::leading($body);if($leading)$body=substr($body,$leading['bytes']);
-            $playStart=$start+strlen($line)-strlen($body);$play=QuickParser::playPrefix($body);
+            $playStart=$start+strlen($line)-strlen($body);$play=QuickParser::playPrefix($body,$fallbackPlay);
             $playEnd=$play?$playStart+strlen(rtrim(substr($body,0,$play['bytes']))):null;
             if($play)$body=substr($body,$play['bytes']);
             $leading=QuickCompoundSyntax::leading($body);if($leading)$body=substr($body,$leading['bytes']);

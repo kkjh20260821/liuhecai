@@ -6,7 +6,7 @@ final class QuickDeclaredTotals
 {
     public static function plan(string $text): array
     {
-        preg_match_all('/(合计|总计)[ \t]*[:：]?[ \t]*('.QuickAmount::PATTERN.')(?:[ \t]*(元|块))?/u',$text,$matches,PREG_SET_ORDER|PREG_OFFSET_CAPTURE);
+        preg_match_all('/(合计|总计)[ \t]*[:：]?[ \t]*('.QuickAmount::PATTERN.')(?:[ \t]*'.QuickAmount::MARKED_UNIT.')?/u',$text,$matches,PREG_SET_ORDER|PREG_OFFSET_CAPTURE);
         $records=[];$masked=$text;
         foreach($matches as $m){
             $start=$m[0][1];$end=$start+strlen($m[0][0]);$value=$m[2][0];

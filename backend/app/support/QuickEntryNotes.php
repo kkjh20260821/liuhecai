@@ -24,7 +24,7 @@ final class QuickEntryNotes
         foreach($notes as $note){
             $before=preg_split('/[\n;；]/u',substr($text,0,$note['start']));$before=trim(end($before));$after=ltrim(substr($text,$note['end']));
             if(!QuickParser::playPrefix($after)&&!preg_match('/^(澳门|香港)/u',$after))continue;
-            $amount='(?:'.QuickParser::EACH_MARKER.'|包|共)\s*'.QuickAmount::PATTERN.'(?:\s*(?:元|块))?|'.QuickAmount::PATTERN.'\s*(?:元|块)';
+            $amount='(?:'.QuickParser::EACH_MARKER.'|包|共)\s*'.QuickAmount::PATTERN.'(?:\s*'.QuickAmount::MARKED_UNIT.')?|'.QuickAmount::PATTERN.'\s*(?:元|块)';
             if(preg_match('/(?:'.$amount.')\s*$/u',$before))$out[$note['start']]="\n";
         }
         return $out;

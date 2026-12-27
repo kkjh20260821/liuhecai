@@ -4,7 +4,7 @@ namespace app\support;
 /** Source-bound explanation of the locally supported grammar. Never writes orders. */
 final class QuickTraceService
 {
-    public const VERSION = 'local-trace-20261128-v20';
+    public const VERSION = 'local-trace-20261228-v21';
 
     public static function person(array $state, mixed $id): array
     {
@@ -30,7 +30,8 @@ final class QuickTraceService
         if (($input['issueNumber'] ?? $issue) !== $issue) throw new QuickParseException('当前期已变化，请刷新后重新试算', 'ISSUE_CHANGED', 409);
         $annotations = $input['annotations'] ?? [];
         if (!is_array($annotations) || !array_is_list($annotations) || count($annotations) > 100) throw new QuickParseException('附言格式无效', 'QUICK_BET_REVIEW_INVALID');
-        $base = self::scan($state, $person, $raw, $market, $maxRawLength);
+        if(isset($input['fallbackPlayCode'])&&!is_string($input['fallbackPlayCode']))throw new QuickParseException('默认玩法无效','PLAY_INVALID',422);
+        $base = self::scan($state, $person, $raw, $market, $maxRawLength, $input['fallbackPlayCode']??'TE_MA');
         $candidateMap = [];
         foreach ($base['unresolvedBlocks'] as $block) if ($block['reason'] === 'UNCLASSIFIED_BOUNDARY_TEXT') {
             $span = $block['sourceSpan']; $candidateMap[$span['start'].':'.$span['end']] = $span;
@@ -71,6 +72,7 @@ final class QuickTraceService
         $preservedNotes=$base['analysis']['entryNoteDisplayPreserved']??[];
         $displayEdits=array_merge(array_values(array_filter($mappingEdits,fn($e)=>$e['type']==='LANGUAGE_INTERPRETATION'||$e['type']===QuickEntryNotes::TYPE&&!in_array($e['sourceSpan']['start'].':'.$e['sourceSpan']['end'],$preservedNotes,true))),$base['analysis']['displayEdits']??[]);usort($displayEdits,fn($a,$b)=>$b['sourceSpan']['start']<=>$a['sourceSpan']['start']);
         foreach($displayEdits as $edit){$utf16=mb_convert_encoding($displayNormalized,'UTF-16LE','UTF-8');$span=$edit['sourceSpan'];$displayNormalized=mb_convert_encoding(substr_replace($utf16,mb_convert_encoding($edit['normalizedText'],'UTF-16LE','UTF-8'),$span['start']*2,($span['end']-$span['start'])*2),'UTF-8','UTF-16LE');}
+        $displayNormalized=QuickEntrySyntax::displayText($displayNormalized);
         $result = ['rawText'=>$raw, 'normalizedText'=>$displayNormalized,'effectiveNormalizedText'=>$base['analysis']['normalizedText'], 'issueNumber'=>$issue,
             'defaultLotteryCode'=>QuickParser::externalMarket($market), 'ruleSetVersion'=>$identity['engineVersion'].':'.$identity['generation'].':'.$identity['snapshotHash'].':'.$identity['activationHash'],
             'parserIdentity'=>$identity,'ruleHits'=>$base['analysis']['ruleHits'],
@@ -85,7 +87,7 @@ final class QuickTraceService
         if($search)$result['parseResult']['interpretations']=QuickInterpretationSearch::find($raw,$result,function(string $candidate)use($state,$person,$input,$maxRawLength){
             $candidateInput=array_replace($input,['rawText'=>$candidate,'annotations'=>[]]);
             // Strict parsing prevents a suggestion from waiving review, rejection or unknown text.
-            QuickParser::parse($state,$person,['rawText'=>$candidate,'fallbackLotteryCode'=>$input['defaultLotteryCode']??'MACAU'],false,$maxRawLength);
+            QuickParser::parse($state,$person,['rawText'=>$candidate,'fallbackLotteryCode'=>$input['defaultLotteryCode']??'MACAU','fallbackPlayCode'=>$input['fallbackPlayCode']??'TE_MA'],false,$maxRawLength);
             return self::build($state,$person,$candidateInput,$maxRawLength,false)['trace'];
         });
         $result['traceCheck'] = ParserRuleConfig::digest([self::VERSION, QuickParser::VERSION, $identity, $person, $state['issueCatalog'], $state['zodiacConfigs']??[], $result]);
@@ -93,9 +95,9 @@ final class QuickTraceService
     }
 
     /** Render parser-owned semantic tokens; no second lexer or source-offset arithmetic. */
-    private static function scan(array $state, array $person, string $raw, string $market, int $maxRawLength): array
+    private static function scan(array $state, array $person, string $raw, string $market, int $maxRawLength,string $fallbackPlayCode='TE_MA'): array
     {
-        $parsed=QuickParser::parse($state,$person,['rawText'=>$raw,'fallbackLotteryCode'=>$market],true,$maxRawLength);
+        $parsed=QuickParser::parse($state,$person,['rawText'=>$raw,'fallbackLotteryCode'=>$market,'fallbackPlayCode'=>$fallbackPlayCode],true,$maxRawLength);
         $clauses=[];$commands=[];$analysis=$parsed['analysis'];$warnings=array_merge($analysis['declaredWarnings']??[],$analysis['selectorWarnings']??[]);$tokens=$analysis['declaredTokens']??[];
         foreach($parsed['segments'] as $segment){
             $tokens=array_merge($tokens,$segment['tokens']);

@@ -5,7 +5,7 @@ namespace app\support;
 final class ParserRuleRuntime
 {
     // Bumped when the executable literal-rule subset changes so queued previews cannot cross engines.
-    public const VERSION='literal-mapped-runtime-20261128-v17';
+    public const VERSION='literal-mapped-runtime-20261228-v25';
     private const SCOPES=['EACH_NUMBER'=>'每个号码','EACH_TAIL'=>'各尾','EACH_ZODIAC'=>'各肖','EACH_COMBINATION'=>'每组'];
     public static function diagnostics(array $snapshot,?float $activeAt=null): array
     {
@@ -119,12 +119,32 @@ final class ParserRuleRuntime
         }
         $lookup=[];foreach($properties as $property)foreach($property['names'] as $name)$lookup[$name]=$property['numbers'];return $lookup;
     }
-    /** Business quick-picker projection from the same published snapshot as semantic parsing. */
+    /** Derive an ephemeral issue-year view without changing the published rule snapshot. */
+    public static function forYear(array $state,array $snapshot,int $year): array
+    {
+        $year=ZodiacConfig::year($year);$reference=ParserRuleConfig::reference($state,$year);
+        $old=$snapshot['reference']??[];
+        if((int)($old['year']??0)===$year&&hash_equals((string)($old['hash']??''),(string)$reference['hash']))return $snapshot;
+        $defaults=[];foreach($reference['numberSets'] as $item)$defaults[$item['key']]=$item;
+        $sets=[];
+        foreach($snapshot['numberSetMappings']??[] as $row){
+            $key=$row['propertyKey']??'';$category=$row['category']??'';
+            // Only untouched built-in annual groups rotate; custom and disabled state is preserved.
+            if(($row['updatedAt']??null)===null&&in_array($category,['生肖分组','五行'],true)){
+                if(!isset($defaults[$key]))continue;
+                if($category==='生肖分组')$row['numbers']=$defaults[$key]['numbers'];
+            }
+            $sets[]=$row;
+        }
+        $snapshot['reference']=$reference;$snapshot['lotteryYear']=$year;$snapshot['yearZodiac']=$reference['yearZodiac'];
+        $snapshot['numberSetMappings']=$sets;
+        return $snapshot;
+    }
+    /** Business quick-picker projection from the same issue-year view as semantic parsing. */
     public static function conditions(array $state,int $year): array
     {
         if(!isset($state['parserRuleConfig'])&&!isset($state['_parserRuleSnapshot']))return ZodiacConfig::conditions($state,$year);
-        $snapshot=ParserRuleConfig::published($state);$reference=$snapshot['reference'];
-        if((int)$reference['year']!==$year)throw new QuickParseException('解析规则年度快照与当前期不一致，请同步并发布','PARSER_REFERENCE_CHANGED',409);
+        $snapshot=self::forYear($state,ParserRuleConfig::published($state),$year);$reference=$snapshot['reference'];
         $base=ZodiacConfig::conditions($state,$year);$items=[];
         foreach($reference['numberSets'] as $row)$items[$row['key']]=$row;
         foreach($snapshot['numberSetMappings']??[] as $row){
@@ -136,13 +156,12 @@ final class ParserRuleRuntime
         $base['items']=array_values($items);$base['year']=$year;
         $base['zodiacConfig']=['year'=>$year,'yearZodiac'=>$reference['yearZodiac'],'groups'=>ZodiacConfig::groups($reference['yearZodiac']),
             'persisted'=>($reference['zodiacRevision']??0)>0,'revision'=>$reference['zodiacRevision']??0,'updatedAt'=>null];
-        $base['ruleSetVersion']=$identity['engineVersion'].':'.$identity['generation'].':'.$identity['snapshotHash'].':'.$identity['activationHash'];$base['parserIdentity']=$identity;
+        $base['ruleSetVersion']=$identity['engineVersion'].':'.$identity['generation'].':'.$identity['snapshotHash'].':'.$identity['activationHash'].':'.ParserRuleConfig::hash($snapshot);$base['parserIdentity']=$identity;
         return $base;
     }
     public static function zodiac(array $state,string $issue): array
     {
-        $snapshot=ParserRuleConfig::published($state);$reference=$snapshot['reference'];$year=(int)substr($issue,0,4);
-        if((int)$reference['year']!==$year)throw new QuickParseException('解析规则年度快照与当前期不一致，请同步并发布','PARSER_REFERENCE_CHANGED',409);
+        $year=(int)substr($issue,0,4);$snapshot=self::forYear($state,ParserRuleConfig::published($state),$year);$reference=$snapshot['reference'];
         return ['year'=>$year,'yearZodiac'=>$reference['yearZodiac'],'revision'=>$reference['zodiacRevision']??0];
     }
     public static function prepare(array $state,array $person,string $raw): array

@@ -8,7 +8,7 @@ import { createClipboardMonitor } from '../domain/clipboardMonitor'
 import { readSalesPreference, writeSalesPreference } from '../domain/salesPreferences'
 import QuickImageCaseDialog from './QuickImageCaseDialog.vue'
 
-const props = defineProps({ salespersonId: { type: String, default: 'manager' }, recordingPaused: Boolean, confirmHongKong: {type:Function,required:true} })
+const props = defineProps({ salespersonId: { type: String, default: 'manager' }, fallbackPlayCode: { type: String, default: 'TE_MA' }, fallbackPlayName: { type: String, default: '特码' }, recordingPaused: Boolean, confirmHongKong: {type:Function,required:true} })
 const emit = defineEmits(['recorded', 'clipboard-started', 'draft-change'])
 const raw = ref(''), busy = ref(false), error = ref(''), notice = ref(''), tasks = ref([]), autoRegion = ref(readSalesPreference(identity.account?.id, 'autoRegion'))
 const imageNotice = ref(false), imageUploading = ref(false), imageCase = ref(null), imageCases = ref([]), imageRetry = ref(null)
@@ -22,7 +22,7 @@ const hidden = new Set(), seen = new Map(), timers = new Set()
 let pollTimer, clipboardTimer, disposed = false, polling = 0, intent = null, generation = 0, latestTaskId = null, intakeVersion = 0
 const visibleTasks = computed(() => tasks.value.filter(task => !hidden.has(task.taskId)))
 const labels = { PENDING: '等待处理', PROCESSING: '正在解析', PREVIEW: '解析完成', SUCCESS: '已入单', FAILED: '处理失败', CANCELLED: '已取消' }
-function context() { return { salespersonId: props.salespersonId === 'manager' ? null : props.salespersonId, fallbackLotteryCode: market.lotteryCode, sourceLotteryCode: market.lotteryCode, sourceIssueNumber: market.issue?.current, autoRegionDetect: autoRegion.value } }
+function context() { return { salespersonId: props.salespersonId === 'manager' ? null : props.salespersonId, fallbackLotteryCode: market.lotteryCode, fallbackPlayCode: props.fallbackPlayCode, sourceLotteryCode: market.lotteryCode, sourceIssueNumber: market.issue?.current, autoRegionDetect: autoRegion.value } }
 function fingerprint() { return JSON.stringify({ accountId: identity.account?.id, ...context(), rawText: raw.value.trim() }) }
 const clipboard = createClipboardMonitor({
   readText: () => {
@@ -183,9 +183,9 @@ function dismiss(task) { hidden.add(task.taskId); tasks.value = [...tasks.value]
 function refresh() { load(true);loadImages(true) }
 watch([()=>identity.account?.id,()=>props.salespersonId],()=>{imageCase.value=null;imageCases.value=[];imageNotice.value=false;imageUploading.value=false;imageRetry.value=null;imageSeen.clear();nextTick(()=>loadImages(true))})
 watch(() => props.salespersonId, () => { generation++; busy.value = false; intent = null; tasks.value = []; notice.value = ''; error.value = ''; latestTaskId = null; load(true) })
-watch(() => market.lotteryCode, () => { intent = null })
+watch([() => market.lotteryCode, () => props.fallbackPlayCode], () => { intent = null })
 watch(autoRegion, value => writeSalesPreference(identity.account?.id, 'autoRegion', value))
-watch([() => identity.account?.id, () => props.salespersonId, () => market.lotteryCode, () => market.issue?.current, autoRegion], () => { intakeVersion++ }, { flush: 'sync' })
+watch([() => identity.account?.id, () => props.salespersonId, () => market.lotteryCode, () => market.issue?.current, () => props.fallbackPlayCode, autoRegion], () => { intakeVersion++ }, { flush: 'sync' })
 watch([raw, busy], () => emit('draft-change', Boolean(raw.value.trim() || busy.value)), { immediate: true })
 watch(() => identity.account?.id, () => { clipboard.stop('账号已切换，监听已暂停'); generation++; busy.value = false; intent = null; raw.value = ''; tasks.value = []; notice.value = ''; error.value = ''; latestTaskId = null; autoRegion.value = readSalesPreference(identity.account?.id, 'autoRegion'); load(true) })
 watch(canAutoProcess, allowed => { if (!allowed) clipboard.stop('当前账号未启用自动录单权限') })
@@ -196,7 +196,7 @@ onBeforeUnmount(() => { disposed = true; generation++; clipboard.stop(''); clear
 
 <template>
   <section id="quick-stat" class="quick-input panel quick-entry">
-    <header class="quick-entry-heading"><b>快捷统计 · 新解析器</b><span>识别成功率不是100%，注意查看</span><small>使用管理员已发布规则，自动拆句、绑定金额并复算</small></header>
+    <header class="quick-entry-heading"><b>快捷统计 · 新解析器</b><span>识别成功率不是100%，注意查看</span><small>未注明玩法时按当前选择「{{ fallbackPlayName }}」统计，原文指定玩法优先</small></header>
     <div class="quick-entry-examples"><span>三中二 01 02 03 04 05 每注50</span><span>五不中 01 05 12 19 28 每注20</span><strong>新规则唯一入口</strong></div>
     <div class="quick-image-drop-zone" :class="{ dragging }" @dragover.prevent="dragging=true" @dragleave="dragging=false" @drop="imageInput">
       <textarea id="quick-bet-input" v-model="raw" aria-label="原文录入" rows="4" maxlength="20000" placeholder="在这里粘贴或输入指令，也可拖入图片…" @keydown="keydown" @paste="imageInput" />

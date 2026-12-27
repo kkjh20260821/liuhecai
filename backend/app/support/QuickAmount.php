@@ -4,6 +4,8 @@ namespace app\support;
 /** Decimal and observed Chinese money syntax. Selection text is never rewritten. */
 final class QuickAmount
 {
+    // 斤 and 米 are one-to-one currency aliases only after an explicit price marker or total.
+    public const MARKED_UNIT='[元块斤米]';
     public const PATTERN='(?:[0-9零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+(?:[.点][0-9零〇一二两三四五六七八九壹贰叁肆伍陆柒捌玖]+)?(?:万)?)';
     public const FINANCIAL=['壹'=>'一','贰'=>'二','叁'=>'三','肆'=>'四','伍'=>'五','陆'=>'六','柒'=>'七','捌'=>'八','玖'=>'九','拾'=>'十','佰'=>'百','仟'=>'千'];
     private const DIGITS=['零'=>'0','〇'=>'0','一'=>'1','二'=>'2','两'=>'2','三'=>'3','四'=>'4','五'=>'5','六'=>'6','七'=>'7','八'=>'8','九'=>'9','壹'=>'1','贰'=>'2','叁'=>'3','肆'=>'4','伍'=>'5','陆'=>'6','柒'=>'7','捌'=>'8','玖'=>'9','拾'=>'十','佰'=>'百','仟'=>'千'];

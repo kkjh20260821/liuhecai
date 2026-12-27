@@ -22,6 +22,8 @@ final class OrderReviewService
             if (!is_string($input['orderId'])) throw new QuickParseException('单据 ID 格式错误', 'VALIDATION', 422);
             $order=self::order($state,$owner,$input['orderId']);
             $input['salespersonId']=$order['salespersonId']; $input['defaultLotteryCode']=$order['lotteryCode']; $input['issueNumber']=$order['issueNumber'];
+            // All split orders share the original fallback, independent of which row opened the dialog.
+            if (!empty($order['sourceFallbackPlayCode'])) $input['fallbackPlayCode']=$order['sourceFallbackPlayCode'];
             $scope=self::scope($state,$owner,$order,($input['wholeSource']??true)!==false);
         }
         $person=QuickTraceService::person($state,$input['salespersonId']??null);

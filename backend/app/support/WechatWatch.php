@@ -42,10 +42,16 @@ final class WechatWatch
             $room=$status==='matched' ? $ids[0] : null;
             $old=$state['wechatWatches'][$key]??null;
             $watch=['wx_account'=>$wx,'salespersonId'=>$id,'group_name'=>$name,'group_id'=>$room,'matchStatus'=>$status]
-                + ($old??[]) + ['mode'=>'enabled','startedAt'=>null,'revision'=>0,'generation'=>null,'autoSince'=>null,'autoSubmit'=>false];
+                + ($old??[]) + ['lotteryCode'=>null,'fallbackPlayCode'=>null,'mode'=>'enabled','startedAt'=>null,'revision'=>0,'generation'=>null,'autoSince'=>null,'autoSubmit'=>false];
+            if (!in_array($watch['lotteryCode']??null,['MACAU','HONGKONG','MIXED'],true)) $watch['lotteryCode']=null;
+            // Old installations may have auto-submit enabled without a market binding.
+            // Keep their messages reviewable, but never continue blind Macau defaults.
+            $unboundAuto=($watch['lotteryCode']===null && !empty($watch['autoSubmit']));
+            if ($unboundAuto) { $watch['autoSubmit']=false; $watch['autoSince']=null; }
             $renamed=$old && $old['group_name']!==$name;
-            if (!$old || $renamed || $old['group_id']!==$room || $old['matchStatus']!==$status) {
+            if (!$old || $renamed || $old['group_id']!==$room || $old['matchStatus']!==$status || $unboundAuto) {
                 if ($renamed || ($old && $old['group_id']!==null)) $watch['startedAt']=time();
+                if(!$old || $renamed || $old['group_id']!==$room || $old['matchStatus']!==$status)$watch['fallbackPlayCode']=null;
                 $watch['autoSubmit']=false;
                 $watch['autoSince']=null;
                 self::rotate($watch);

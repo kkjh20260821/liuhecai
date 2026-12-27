@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { identity } from '../state/account'
+import { playGroups, playCodes, playLabel } from '../domain/plays'
 import { market } from '../state/market'
 import { wechatBridge, wechatFlow, wechatSync } from '../state/wechatSync'
 
@@ -34,6 +35,8 @@ const visibleGroups = computed(() => groups.value.filter(g =>
 const raw = ref('')
 const decryptKey = ref('')
 const lotteryCode = ref(market.lotteryCode === 'HONGKONG' ? 'HONGKONG' : 'MACAU')
+const fallbackPlayCode = ref('')
+const selectedWatch = computed(() => groups.value.find(g => g.group_id === selected.value?.group_id && g.salespersonId === selected.value?.salespersonId))
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
@@ -178,10 +181,13 @@ function importMessage() {
   })
 }
 
+function reviewContext() {
+  return { lotteryCode: lotteryCode.value, fallbackPlayCode: fallbackPlayCode.value || null }
+}
 function preview() {
   return run(async options => {
     review.value = null
-    const result = await api.post(`/api/wechat/inbox/${selected.value.id}/preview`, { lotteryCode: lotteryCode.value }, options)
+    const result = await api.post(`/api/wechat/inbox/${selected.value.id}/preview`, reviewContext(), options)
     if (!options.signal.aborted) review.value = result
   })
 }
@@ -190,7 +196,7 @@ function approve() {
   return run(async options => {
     const { reviewCheck } = review.value
     review.value = null
-    const row = await api.post(`/api/wechat/inbox/${selected.value.id}/approve`, { lotteryCode: lotteryCode.value, reviewCheck }, options)
+    const row = await api.post(`/api/wechat/inbox/${selected.value.id}/approve`, { ...reviewContext(), reviewCheck }, options)
     if (!options.signal.aborted) updateReceipt(row)
   })
 }
@@ -226,6 +232,13 @@ function setGroup(group,patch) {
     review.value=null
   })
 }
+// Refreshing the group list every five seconds must not reset an operator's choice.
+watch([() => selected.value?.id, () => selectedWatch.value?.generation], () => {
+  const group=selectedWatch.value
+  lotteryCode.value = group?.lotteryCode || (market.lotteryCode === 'HONGKONG' ? 'HONGKONG' : 'MACAU')
+  fallbackPlayCode.value = group?.fallbackPlayCode || ''
+  review.value = null
+})
 watch(wx,()=>{selectedPerson.value=''})
 watch([wx,exceptions,selectedPerson],()=>{
   requests.abort(); requests=new AbortController(); busy.value=refreshPending=false
@@ -237,7 +250,7 @@ watch(() => wechatSync.value.delivered, (count, previous) => {
   if (busy.value) refreshPending = true
   else void refreshReceipts()
 })
-watch(lotteryCode, () => { review.value = null })
+watch([lotteryCode, fallbackPlayCode], () => { review.value = null })
 watch(() => identity.account?.id, account => {
   requests.abort()
   requests = new AbortController()
@@ -292,14 +305,20 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); stopPoll() 
           <button class="button button-light" :disabled="busy" @click="reload">刷新匹配</button>
         </div>
       </div>
+      <p class="source-note">原文写明玩法时优先用原文。未写时使用群默认玩法；选择“仅按原文”时，缺少玩法的消息留待审核。修改默认玩法后需重新开启自动录单。</p>
       <div class="watch-scroll">
         <table class="watch-table">
-          <thead><tr><th>业务员 / 微信群</th><th>匹配状态</th><th>监听</th><th>整群自动录单</th><th>收件</th><th>成功</th><th>失败</th></tr></thead>
+          <thead><tr><th>业务员 / 微信群</th><th>匹配状态</th><th>彩种归属</th><th>默认玩法</th><th>监听</th><th>整群自动录单</th><th>收件</th><th>成功</th><th>失败</th></tr></thead>
           <tbody><tr v-for="g in visibleGroups" :key="g.salespersonId" :class="{chosen:selectedPerson===g.salespersonId}">
             <td><button class="person-link" :title="g.group_id || '点击筛选收件'" :aria-pressed="selectedPerson===g.salespersonId" @click="selectedPerson=selectedPerson===g.salespersonId?'':g.salespersonId">{{ g.group_name }}</button></td>
             <td><span class="match" :data-match="g.matchStatus">{{ matchNames[g.matchStatus] }}</span></td>
+            <td><label class="market-binding"><select :value="g.lotteryCode || ''" :aria-label="`${g.group_name} 彩种归属`" :disabled="busy || !wx || !g.group_id" @change="setGroup(g,{lotteryCode:$event.target.value})"><option value="">未配置</option><option value="MACAU">澳门</option><option value="HONGKONG">香港</option><option value="MIXED">港澳混合（逐条注明）</option></select></label></td>
+            <td><label class="market-binding"><select :value="g.fallbackPlayCode || ''" :aria-label="`${g.group_name} 默认玩法`" :disabled="busy || !wx || !g.group_id || !canReview" @change="setGroup(g,{fallbackPlayCode:$event.target.value || null})">
+              <option value="">仅按原文</option>
+              <optgroup v-for="(names,group) in playGroups" :key="group" :label="group"><option v-for="name in names" :key="name" :value="playCodes[name]">{{ name }}</option></optgroup>
+            </select></label></td>
             <td><button role="switch" class="toggle" :aria-label="`${g.group_name} 监听`" :aria-checked="g.mode==='enabled'" :disabled="busy || !wx" @click="setGroup(g,{mode:g.mode==='enabled'?'paused':'enabled'})">{{ g.mode==='enabled'?'开启':'关闭' }}</button></td>
-            <td><button role="switch" class="toggle" :aria-label="`${g.group_name} 整群自动录单`" :aria-checked="!!g.autoSubmit" :disabled="busy || !wx || !g.group_id || (!g.autoSubmit && !canReview)" @click="setGroup(g,{autoSubmit:!g.autoSubmit})">{{ g.autoSubmit?'开启':'关闭' }}</button></td>
+            <td><button role="switch" class="toggle" :aria-label="`${g.group_name} 整群自动录单`" :aria-checked="!!g.autoSubmit" :disabled="busy || !wx || !g.group_id || !g.lotteryCode || (!g.autoSubmit && !canReview)" @click="setGroup(g,{autoSubmit:!g.autoSubmit})">{{ g.autoSubmit?'开启':'关闭' }}</button></td>
             <td>{{ g.received || 0 }}</td><td>{{ g.recorded || 0 }}</td><td>{{ g.failed || 0 }}</td>
           </tr></tbody>
         </table>
@@ -356,20 +375,27 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); stopPoll() 
           <p v-if="selected.recalledAt">原单已于 {{ selected.recalledAt }} 撤销。</p>
           <p v-if="selected.orderIds.length">关联订单 {{ selected.orderIds.join('、') }}</p>
           <div class="panel-actions">
-            <label v-if="selected.reviewable && canReview">默认彩种
-              <select v-model="lotteryCode" :disabled="busy"><option value="MACAU">澳门</option><option value="HONGKONG">香港</option></select>
+            <label v-if="selected.reviewable && canReview">{{ selectedWatch?.lotteryCode ? '群彩种设置' : '本次审核彩种' }}
+              <select v-model="lotteryCode" :disabled="busy || !!selectedWatch?.lotteryCode"><option value="MACAU">澳门</option><option value="HONGKONG">香港</option><option value="MIXED">港澳混合</option></select>
+            </label>
+            <label v-if="selected.reviewable && canReview">本次默认玩法
+              <select v-model="fallbackPlayCode" :disabled="busy">
+                <option value="">仅按原文</option>
+                <optgroup v-for="(names,group) in playGroups" :key="group" :label="group"><option v-for="name in names" :key="name" :value="playCodes[name]">{{ name }}</option></optgroup>
+              </select>
             </label>
             <button v-if="selected.reviewable && canReview" type="button" class="button button-light" :disabled="busy" @click="preview">预览录单</button>
             <button v-if="selected.reviewable" type="button" class="button button-light" :disabled="busy" @click="ignore">忽略</button>
             <button v-if="selected.msg_type === 10000 && ['PENDING','RECALL_PENDING'].includes(selected.status)" type="button" class="button button-light" :disabled="busy" @click="recall">撤销原单</button>
           </div>
           <p v-if="selected.reviewable && !canReview">当前账号没有自动处理权限。</p>
+          <p v-if="selected.reviewable && lotteryCode==='MIXED'">港澳混合要求每个下注片段都明确写“澳门”或“香港”，未标明时不会录单。</p>
           <div v-if="review" class="review-summary">
             <h3>录单预览</h3>
             <p>{{ review.preview.playName }} · {{ review.preview.betCount }} 注 · 合计 {{ review.preview.totalAmount }} 元</p>
             <p v-if="review.preview.bookingIssues">期次 {{ Object.entries(review.preview.bookingIssues).map(([key, value]) => `${key === 'MACAU' ? '澳门' : '香港'} ${value}`).join(' / ') }}</p>
             <p v-else>{{ review.preview.lotteryCode === 'MACAU' ? '澳门' : '香港' }}第 {{ review.preview.issueNumber }} 期</p>
-            <ul class="review-selections"><li v-for="(item, index) in review.preview.selections" :key="index">{{ item }} · {{ review.preview.selectionAmounts[index] }} 元</li></ul>
+            <ul class="review-selections"><li v-for="(item, index) in review.preview.selections" :key="index">{{ playLabel(review.preview.selectionPlayCodes?.[index] || review.preview.playCode) }} · {{ item }} · {{ review.preview.selectionAmounts[index] }} 元 · 赔率 {{ review.preview.selectionOdds[index] }}</li></ul>
             <button type="button" class="button button-primary" :disabled="busy" @click="approve">确认录单</button>
           </div>
         </template>
@@ -390,8 +416,8 @@ h2{margin:0;font-size:17px}h3{margin:0;font-size:15px}p{color:#536a7f;overflow-w
 .receipt-status{align-self:start;padding:4px 8px;border-radius:6px;background:#edf3f8;color:#39536a;font-size:12px;white-space:nowrap}.receipt-status[data-state=PENDING]{background:#fff2d7;color:#754800}.receipt-status[data-state=RECORDED]{background:#e9f7ee;color:#186443}.receipt-status[data-state=FAILED]{background:#fff0f0;color:#a12c32}.receipt-status[data-state=RECALLED]{background:#e9f7ee;color:#186443}.receipt-status[data-state=RECALL_PENDING]{background:#fff2d7;color:#754800}.receipt-status[data-state=RECALL_UNMATCHED]{background:#fff2d7;color:#754800}
 .receipt-metadata{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;font-size:13px}.receipt-metadata dt{color:#536a7f}.receipt-metadata dd{margin:0;overflow-wrap:anywhere}pre,.review-summary{max-height:24rem;overflow:auto;background:#f4f8fc;border-radius:8px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;color:#28455f}pre{font:inherit}.review-summary{margin-top:12px;max-height:none}.review-selections{max-height:160px;overflow:auto}.review-selections li{padding:3px 0}
 .inbox-import{border-top:1px solid #dfe8f1;margin-top:16px;padding-top:12px}.inbox-import summary{cursor:pointer;font-weight:600}.inbox-import form{margin-top:12px}.inbox-import label{display:grid;gap:5px}.inbox-import textarea,.panel-actions input,.panel-actions select{font:inherit;border:1px solid #becdde;border-radius:6px;padding:7px;background:#fff;color:inherit}.inbox-import textarea{width:100%;box-sizing:border-box;resize:vertical}
-.watch-scroll{overflow:auto;max-height:345px;margin:14px 0 0}.watch-table{width:100%;min-width:595px;border-collapse:separate;border-spacing:0;font-size:14px;font-variant-numeric:tabular-nums}
-.watch-table th,.watch-table td{padding:8px 12px;text-align:center;border-bottom:1px solid #e9eff5}.watch-table th{position:sticky;top:0;background:#f3f7fb;font-weight:600;color:#536a7f}.watch-table :is(th,td):first-child{text-align:left;overflow-wrap:anywhere;max-width:240px}
+.watch-scroll{overflow:auto;max-height:345px;margin:14px 0 0}.watch-table{width:100%;min-width:960px;border-collapse:separate;border-spacing:0;font-size:14px;font-variant-numeric:tabular-nums}
+.watch-table th,.watch-table td{padding:8px 12px;text-align:center;border-bottom:1px solid #e9eff5}.watch-table th{position:sticky;top:0;background:#f3f7fb;font-weight:600;color:#536a7f}.market-binding select{max-width:185px;font:inherit;border:1px solid #becdde;border-radius:6px;padding:6px;background:#fff;color:inherit}.watch-table :is(th,td):first-child{text-align:left;overflow-wrap:anywhere;max-width:240px}
 .watch-table tr.chosen,.watch-table tbody tr:hover{background:#eff7ff}.person-link,.toggle{border:0;cursor:pointer;font:inherit;font-weight:600}.person-link{padding:3px 0;background:none;color:#1769a8}.person-link:hover{text-decoration:underline}.toggle,.match{padding:4px 11px;border-radius:14px;background:#eef2f6;color:#56697c;font-size:12px}.toggle[aria-checked=true]{background:#1769a8;color:white}.toggle:disabled{cursor:default;opacity:.6}.match[data-match=matched]{background:#e9f7ee;color:#186443}.match[data-match=ambiguous]{background:#fff2d7;color:#754800}
 .inbox-error,.inbox-message{padding:10px 12px;border-radius:7px;background:#fff0f0;color:#a12c32}.inbox-message{background:#e9f7ee;color:#186443}
 @media(max-width:720px){.wechat-inbox{padding:18px 12px}.inbox-columns{grid-template-columns:1fr}}

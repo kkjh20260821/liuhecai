@@ -4,8 +4,16 @@ namespace app\support;
 /** Ordered properties and the observed wave-before-property intersection. */
 final class QuickPropertySelection
 {
-    public static function parse(string $text,array $lookup,array $blocked=[],bool $prefix=false):?array
+    public const PER_NUMBER=['各数','各号','每个数','每个号码'];
+
+    public static function parse(string $text,array $lookup,array $blocked=[],bool $prefix=false,string $marker=''):?array
     {
+        // Use the published group, never a fixed list or a replacement for a disabled alias.
+        if(str_contains($text,'野肖')&&isset($lookup['野兽'])&&!isset($lookup['野肖'])&&!in_array('野肖',$blocked,true))$lookup['野肖']=$lookup['野兽'];
+        // Leading 包 selects the entire group only with an explicit per-number price.
+        // Keep the full literal for source spans; a trailing 包 remains a total marker.
+        if(in_array($marker,self::PER_NUMBER,true)&&preg_match('/^包[ \t]*(野肖|野兽)$/uD',$text,$match)
+            &&isset($lookup[$match[1]])&&!isset($lookup[$text]))$lookup[$text]=$lookup[$match[1]];
         $names=array_keys($lookup);usort($names,fn($a,$b)=>strlen($b)<=>strlen($a));$atoms=[];$at=0;
         while($at<strlen($text)){
             if(preg_match('/\G[ \t,，、.\/-]+/u',$text,$m,0,$at)){$at+=strlen($m[0]);continue;}
@@ -41,7 +49,7 @@ final class QuickPropertySelection
     {
         if(in_array($marker,['每注','每组'],true))throw new QuickParseException('逐组计价未绑定组合结构，不能将属性展开号码后按特码计价');
         if($package)return 'PACKAGE_TOTAL';
-        if($selection['intersection']||count($selection['tokens'])===1||in_array($marker,['各数','每个数','每个号码'],true))return 'EACH_NUMBER';
+        if($selection['intersection']||count($selection['tokens'])===1||in_array($marker,self::PER_NUMBER,true))return 'EACH_NUMBER';
         $fields=array_column($selection['atoms'],'field');$unique=array_unique($fields);
         if(count($unique)===1&&$fields[0]==='tail')return 'EACH_TAIL';
         if(count($unique)===1&&$fields[0]==='zodiac')return 'EACH_ZODIAC';

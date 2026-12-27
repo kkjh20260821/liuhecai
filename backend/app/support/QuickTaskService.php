@@ -58,7 +58,7 @@ final class QuickTaskService
         if(($input['sourceIssueNumber']??'')!==IssueCatalog::current($state,$fallback)['issueNumber'])throw new QuickParseException('当前期已变化，请重新核对','ISSUE_CHANGED',409);
         $parseState=ParserRuleRuntime::pin($state,$this->now());
         if(isset($input['sourceTraceCheck'])){
-            $trace=QuickTraceService::analyze($parseState,$person,['rawText'=>$input['rawText'],'defaultLotteryCode'=>$fallback,'issueNumber'=>$input['sourceIssueNumber']])['trace'];
+            $trace=QuickTraceService::analyze($parseState,$person,['rawText'=>$input['rawText'],'defaultLotteryCode'=>$fallback,'fallbackPlayCode'=>$input['fallbackPlayCode']??'TE_MA','issueNumber'=>$input['sourceIssueNumber']])['trace'];
             if(!$trace['saveable']||!hash_equals($trace['traceCheck'],$input['sourceTraceCheck']))throw new QuickParseException('核对文字或配置已变化，请重新预览确认','TRACE_CHANGED',409);
         }
         $now=date(DATE_ATOM);
@@ -136,6 +136,7 @@ final class QuickTaskService
                             foreach($parsed['groups'] as $index=>$group){
                                 $items=$group['items'];$orderId='order_'.bin2hex(random_bytes(12));
                                 $orders[]=['id'=>$orderId,'requestId'=>$task['taskId'].'_'.$index,'ownerId'=>$task['ownerId'],'quickTaskId'=>$task['taskId'],
+                                    'sourceFallbackPlayCode'=>$task['input']['fallbackPlayCode']??null,
                                     'sourceBatchId'=>$task['input']['sourceBatchId']??$task['taskId'],'rawText'=>$task['rawText'],
                                     'salespersonId'=>$task['salespersonId'],'salespersonName'=>$person['name'],'lotteryCode'=>$group['lotteryCode'],'issueNumber'=>$group['issueNumber'],
                                     'playName'=>$group['playName'],'playCode'=>$group['playCode'],'totalAmount'=>number_format(array_sum(array_column($items,'cents'))/100,2,'.',''),

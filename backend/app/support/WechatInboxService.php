@@ -55,7 +55,7 @@ final class WechatInboxService
                             throw new QuickParseException($paused['message'], 'ORDER_RECORDING_PAUSED', 409);
                         }
                         $row['automatic'] = true;
-                        [$task] = self::prepareReview($state, $row, ['lotteryCode'=>'MACAU']);
+                        [$task] = self::prepareReview($state, $row, ['lotteryCode'=>$binding['lotteryCode']??null]);
                         $queued = (new QuickTaskService($this->store))->enqueueInSnapshot($state, $this->owner, $task, $id);
                         $row['taskId'] = $queued['taskId'];
                         $row['attempt'] = 1;
@@ -65,7 +65,8 @@ final class WechatInboxService
                     } catch (AccountException|QuickParseException|\InvalidArgumentException $e) {
                         // No receipt is committed on backpressure. The durable client retries the same ID.
                         if ($e instanceof QuickParseException && $e->errorCode==='QUICK_QUEUE_FULL') throw $e;
-                        $row['status'] = 'FAILED';
+                        $needsPlay=$e instanceof QuickParseException && in_array($e->errorCode,['PLAY_REQUIRED','PLAY_SUBTYPE_REQUIRED'],true);
+                        $row['status'] = $needsPlay?'PENDING':'FAILED';
                         $row['errorCode'] = $e instanceof QuickParseException ? $e->errorCode : ($e instanceof AccountException ? $e->errorCode : 'VALIDATION');
                         $row['errorMessage'] = $e->getMessage();
                     }
@@ -205,6 +206,15 @@ final class WechatInboxService
         return $this->groups($wx);
     }
 
+    private static function fallbackPlay(mixed $code): ?string
+    {
+        if ($code===null || $code==='') return null;
+        if (!is_string($code) || !in_array($code,PlayRules::codes(),true)) {
+            throw new QuickParseException('请选择有效的具体玩法','PLAY_INVALID',422);
+        }
+        return $code;
+    }
+
     public function saveGroup(array $input): array
     {
         $wx=self::identifier($input['wx_account']??null,'微信账号');
@@ -212,22 +222,41 @@ final class WechatInboxService
         $person=$all ? null : self::identifier($input['salespersonId']??null,'业务员');
         $mode=$input['mode']??null;
         $auto=$input['autoSubmit']??null;
-        if (($mode===null && $auto===null) || ($mode!==null && !in_array($mode,['enabled','paused','stopped'],true))
-            || ($auto!==null && ($all || !is_bool($auto)))) throw new \InvalidArgumentException('监听设置无效');
-        $this->store->update(function(array $state) use ($wx,$person,$mode,$auto,$input) {
+        $hasLottery=array_key_exists('lotteryCode',$input);
+        $lotteryCode=$hasLottery?$input['lotteryCode']:null;
+        if ($lotteryCode==='') $lotteryCode=null;
+        $hasPlay=array_key_exists('fallbackPlayCode',$input);
+        $play=self::fallbackPlay($input['fallbackPlayCode']??null);
+        if (($mode===null && $auto===null && !$hasLottery && !$hasPlay) || ($hasPlay && $all) || ($mode!==null && !in_array($mode,['enabled','paused','stopped'],true))
+            || ($auto!==null && ($all || !is_bool($auto)))
+            || ($hasLottery && ($all || !in_array($lotteryCode,[null,'MACAU','HONGKONG','MIXED'],true)))) {
+            throw new \InvalidArgumentException('监听设置或群彩种无效');
+        }
+        $this->store->update(function(array $state) use ($wx,$person,$mode,$auto,$hasLottery,$lotteryCode,$hasPlay,$play,$input) {
             self::authorize($state);
-            if ($auto) MembershipEntitlements::assertSnapshotFeature($state,'AUTO_PROCESS');
+            if ($auto || $hasPlay) MembershipEntitlements::assertSnapshotFeature($state,'AUTO_PROCESS');
             $found=false;
             foreach (WechatWatch::reconcile($state,$wx) as $key=>$watch) {
                 if ($person!==null && $watch['salespersonId']!==$person) continue;
                 $found=true;
-                if ($auto!==null && (!$watch['group_id'] || $watch['group_id']!==($input['group_id']??null)
+                if (($auto!==null || $hasLottery || $hasPlay) && (!$watch['group_id'] || $watch['group_id']!==($input['group_id']??null)
                     || $watch['generation']!==($input['generation']??null))) {
                     throw new QuickParseException('群匹配或设置已变化，请刷新','WECHAT_BINDING_CHANGED',409);
                 }
+                $effectiveLottery=$hasLottery?$lotteryCode:($watch['lotteryCode']??null);
+                if ($auto===true && $effectiveLottery===null) {
+                    throw new QuickParseException('请先为该群选择澳门、香港或港澳混合','WECHAT_LOTTERY_REQUIRED',422);
+                }
                 $next=$watch;
                 if ($mode!==null) $next['mode']=$mode;
-                if ($auto!==null && $auto!==$watch['autoSubmit']) {
+                if ($hasLottery) $next['lotteryCode']=$lotteryCode;
+                if ($hasPlay) $next['fallbackPlayCode']=$play;
+                // Never apply a changed default to messages from the old generation.
+                if ($next['lotteryCode']!==$watch['lotteryCode'] || $next['fallbackPlayCode']!==$watch['fallbackPlayCode']) {
+                    $next['autoSubmit']=false;
+                    $next['autoSince']=null;
+                }
+                if ($auto!==null && $auto!==$next['autoSubmit']) {
                     $next['autoSubmit']=$auto;
                     // The source timestamps have second precision. Keep the transition second for review.
                     $next['autoSince']=$auto ? time()+1 : null;
@@ -341,6 +370,7 @@ final class WechatInboxService
             $row['bindingRevision'] = $binding['revision'];
             $row['bindingGeneration'] = $binding['generation']??null;
             $row['status'] = 'QUEUED';
+            $row['errorCode'] = null;
             $row['errorMessage'] = null;
             $row['updatedAt'] = date(DATE_ATOM);
             $state['wechatInbox'][$id] = $row;
@@ -403,12 +433,48 @@ final class WechatInboxService
         }
         $person = self::person($state, $binding['salespersonId']);
         if (($person['accountType'] ?? '') === 'ADMIN_REPLENISHMENT') MembershipEntitlements::assertSnapshotFeature($state, 'ADMIN_REPLENISHMENT');
-        $market = QuickParser::market($input['lotteryCode'] ?? 'MACAU');
+        $boundMarket=($row['bindingMode']??'')==='GROUP_NAME'?($binding['lotteryCode']??null):null;
+        $requestedMarket=$input['lotteryCode']??null;
+        if ($boundMarket==='MIXED') {
+            if ($requestedMarket!=='MIXED') throw new QuickParseException('群已设为港澳混合，请使用混合地区审核','WECHAT_LOTTERY_CHANGED',409);
+            $market='MACAU'; // Parser bootstrap only; every parsed segment must carry explicit region evidence.
+            $marketMode='MIXED';
+        } elseif (in_array($boundMarket,['MACAU','HONGKONG'],true)) {
+            $market=$boundMarket;
+            if ($requestedMarket!==null && QuickParser::market($requestedMarket)!==$boundMarket) {
+                throw new QuickParseException('审核彩种与群设置不一致','WECHAT_LOTTERY_CHANGED',409);
+            }
+            $marketMode=$boundMarket;
+        } else {
+            if (!is_string($requestedMarket) || trim($requestedMarket)==='') {
+                throw new QuickParseException('请明确选择澳门、香港或港澳混合','WECHAT_LOTTERY_REQUIRED',422);
+            }
+            if ($requestedMarket==='MIXED') { $market='MACAU'; $marketMode='MIXED'; }
+            else { $market=QuickParser::market($requestedMarket); $marketMode=$market; }
+        }
+        // The sender cannot choose a group default. Manual review can override it for this one message.
+        $defaultPlay=($row['bindingMode']??'')==='GROUP_NAME'?($binding['fallbackPlayCode']??null):null;
+        if (empty($row['automatic']) && array_key_exists('fallbackPlayCode',$input)) $defaultPlay=$input['fallbackPlayCode'];
+        $defaultPlay=self::fallbackPlay($defaultPlay);
         $task = ['taskId'=>'wechat_'.$row['id'].'_'.(($row['attempt'] ?? 0) + 1), 'rawText'=>$row['content'], 'salespersonId'=>$binding['salespersonId'],
-            'sourceLotteryCode'=>$market, 'fallbackLotteryCode'=>$market,
+            'sourceLotteryCode'=>$market, 'fallbackLotteryCode'=>$market, 'wechatMarketMode'=>$marketMode,
+            'fallbackPlayCode'=>$defaultPlay, 'requireExplicitPlay'=>$defaultPlay===null,
             'sourceIssueNumber'=>IssueCatalog::current($state, $market)['issueNumber'], 'autoRegionDetect'=>true];
         $parsed = QuickParser::parse(ParserRuleRuntime::pin($state, microtime(true)), $person, $task);
         QuickTaskService::assertReviewable($parsed);
+        if ($marketMode==='MIXED') {
+            foreach ($parsed['segments'] as $segment) {
+                if (empty($segment['regionExplicit']) || !in_array($segment['lotteryCode']??null,['MACAU','HONG_KONG'],true)) {
+                    throw new QuickParseException('港澳混合群的每个下注片段都必须明确标注澳门或香港','WECHAT_REGION_REQUIRED',422);
+                }
+            }
+        } elseif (in_array($boundMarket,['MACAU','HONGKONG'],true)) {
+            foreach ($parsed['groups'] as $group) {
+                if (QuickParser::market($group['lotteryCode']??null)!==$boundMarket) {
+                    throw new QuickParseException('下注内容含有与群彩种设置不一致的地区','WECHAT_LOTTERY_MISMATCH',422);
+                }
+            }
+        }
         foreach ($parsed['groups'] as $group) {
             $issue = IssueCatalog::current($state, $group['lotteryCode']);
             if (!empty($row['automatic'])) { self::checkPeriod($row, $issue); $task['wechatPeriods'][$group['lotteryCode']]=$issue['issueNumber']; }
@@ -417,6 +483,10 @@ final class WechatInboxService
             }
         }
         $preview = $parsed['preview'];
+        $preview['selectionPlayCodes']=[];
+        foreach ($parsed['segments'] as $segment) {
+            foreach ($segment['items'] as $_) $preview['selectionPlayCodes'][]=$segment['playCode'];
+        }
         $task['previewCheck'] = $preview['previewCheck'];
         $check = ParserRuleConfig::digest([$task, $binding['revision'], $binding['generation']??null]);
         return [$task, $preview, $check];
@@ -440,10 +510,26 @@ final class WechatInboxService
         if (!empty($row['automatic'])) {
             $key = ParserRuleConfig::digest([$row['wx_account'],$row['group_id']]);
             if (($row['bindingMode']??'')!=='GROUP_NAME' || empty($binding['autoSubmit']) || $binding['mode']!=='enabled' || $row['msg_time']<$binding['autoSince']) throw new QuickParseException('监听或自动录单已关闭','WECHAT_BINDING_CHANGED',409);
-            if (empty($task['input']['wechatPeriods']) || self::screenGroup($row['group_id']) || empty($row['source']) || $row['source']==='manual') {
+            if (($task['input']['fallbackPlayCode']??null)!==($binding['fallbackPlayCode']??null)) {
+                throw new QuickParseException('群默认玩法已变化，请重新审核','WECHAT_BINDING_CHANGED',409);
+            }
+            $marketMode=$binding['lotteryCode']??null;
+            if (!in_array($marketMode,['MACAU','HONGKONG','MIXED'],true)
+                || ($task['input']['wechatMarketMode']??null)!==$marketMode
+                || ($marketMode!=='MIXED' && QuickParser::market($task['input']['sourceLotteryCode']??null)!==$marketMode)
+                || ($marketMode==='MIXED' && QuickParser::market($task['input']['sourceLotteryCode']??null)!=='MACAU')) {
+                throw new QuickParseException('群彩种设置已变化，请重新审核','WECHAT_LOTTERY_CHANGED',409);
+            }
+            $periods=$task['input']['wechatPeriods']??null;
+            $periodMarkets=is_array($periods)?array_keys($periods):[];
+            $allowedMarkets=$marketMode==='MIXED'?['MACAU','HONGKONG']:[$marketMode];
+            if (!$periodMarkets || array_diff($periodMarkets,$allowedMarkets)
+                || ($marketMode!=='MIXED' && $periodMarkets!==[$marketMode])
+                || array_filter(is_array($periods)?$periods:[],fn($number)=>!is_string($number)||$number==='')
+                || self::screenGroup($row['group_id']) || empty($row['source']) || $row['source']==='manual') {
                 throw new QuickParseException('自动任务来源或期次未确认，请人工审核','WECHAT_PERIOD_INVALID',409);
             }
-            foreach ($task['input']['wechatPeriods'] as $market=>$number) {
+            foreach ($periods as $market=>$number) {
                 $issue = IssueCatalog::current($state,$market);
                 if ($number!==$issue['issueNumber']) throw new QuickParseException('当前期已变化','ISSUE_CHANGED',409);
                 self::checkPeriod($row,$issue);

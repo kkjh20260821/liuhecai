@@ -14,6 +14,15 @@ final class QuickCompoundSyntax
         if(!preg_match('/^(?:不要)?(复式|复试|复)$/u',$text,$m,PREG_OFFSET_CAPTURE))return null;
         return ['start'=>$m[1][1],'end'=>$m[1][1]+strlen($m[1][0]),'text'=>$m[1][0]];
     }
+    /** A trailing 复式四连 declares a play only for the preceding zodiac list. */
+    public static function zodiacPostfix(string $text,string $marker): ?array
+    {
+        if(!in_array($marker,['每组','每注'],true)||!str_contains($text,'复式'))return null;
+        $names=implode('',PlayRules::ZODIACS);
+        if(!preg_match('/^(['.$names.']['.$names.' \t,，、]*)(复式)[ \t]*(四肖?连)$/uD',$text,$m,PREG_OFFSET_CAPTURE))return null;
+        return ['selection'=>$m[1][0],'play'=>'四肖连','poolStart'=>$m[2][1],'poolEnd'=>$m[2][1]+strlen($m[2][0]),
+            'playStart'=>$m[3][1],'playEnd'=>$m[3][1]+strlen($m[3][0])];
+    }
     public static function selection(string $text): array
     {
         preg_match_all('/复式|复试|复/u',$text,$matches,PREG_OFFSET_CAPTURE);$markers=[];

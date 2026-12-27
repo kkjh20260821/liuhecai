@@ -26,7 +26,7 @@ $wx='wxid_self';$room='recall@chatroom';$person='wx-sales-owner';
 $service->saveBinding(['wx_account'=>$wx,'group_id'=>$room,'sender_id'=>'wxid_author','salespersonId'=>$person,'enabled'=>true]);
 $discover=fn($rooms)=>$service->discover(['wx_account'=>$wx,'rooms'=>$rooms,'startedAt'=>time()-10800],'sqlite')['items'];
 $watch=array_values(array_filter($discover([['group_id'=>$room,'group_name'=>'客户群-李']]),fn($g)=>$g['salespersonId']===$person))[0];
-$watch=array_values(array_filter($service->saveGroup(array_intersect_key($watch,array_flip(['wx_account','salespersonId','group_id','generation']))+['autoSubmit'=>true])['items'],fn($g)=>$g['salespersonId']===$person))[0];
+$watch=array_values(array_filter($service->saveGroup(array_intersect_key($watch,array_flip(['wx_account','salespersonId','group_id','generation']))+['lotteryCode'=>'MACAU','fallbackPlayCode'=>'PING_MA','autoSubmit'=>true])['items'],fn($g)=>$g['salespersonId']===$person))[0];
 sleep(1);
 
 $base=['wx_account'=>$wx,'group_id'=>$room,'group_name'=>'客户群-李','sender_id'=>'wxid_author','sender_name'=>'张三','msg_type'=>1,'msg_time'=>time()];

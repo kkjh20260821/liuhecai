@@ -6,10 +6,13 @@ $root=new app\support\JsonStore($path);$account=new app\support\AccountStore($ro
 function inbox_check(bool $ok,string $label):void{global $passed;if(!$ok)throw new RuntimeException('FAIL '.$label);$passed++;echo "PASS $label\n";}
 $root->update(function(array $state):array{
     $state['issueCatalog'] ??= app\support\IssueCatalog::seed();
-    $market = &$state['issueCatalog']['markets']['MACAU'];
-    foreach($market['items'] as &$issue) if($issue['issueNumber']===$market['current']) {
-        $issue['openAt']=date(DATE_ATOM,time()-3600);
-        $issue['drawAt']=date(DATE_ATOM,time()+3600);
+    foreach(['MACAU','HONGKONG'] as $marketCode) {
+        $market = &$state['issueCatalog']['markets'][$marketCode];
+        foreach($market['items'] as &$issue) if($issue['issueNumber']===$market['current']) {
+            $issue['openAt']=date(DATE_ATOM,time()-3600);
+            $issue['drawAt']=date(DATE_ATOM,time()+3600);
+        }
+        unset($issue,$market);
     }
     return $state;
 });
@@ -32,6 +35,69 @@ inbox_check(count($root->read()['orders'])===0,'确认入队不会绕过 worker 
 $worker=new app\support\QuickTaskService($account);$worker->tick();$worker->tick();$worker->tick();$done=$service->detail($first['message']['id']);
 inbox_check($done['status']==='RECORDED'&&count($done['orderIds'])===1,'worker 成功后收件回执链接订单');
 inbox_check(count($root->read()['orders'])===1,'消息全流程只生成一笔订单');
+// Exercise market binding independently so these cases do not alter the older order-count assertions below.
+$marketPath=dirname(__DIR__).'/runtime/verification-wechat-market-'.bin2hex(random_bytes(6)).'.json';
+$marketRoot=new app\support\JsonStore($marketPath);
+$marketAccount=new app\support\AccountStore($marketRoot,'demo-account');
+$marketService=new app\support\WechatInboxService($marketAccount,'demo-account');
+$marketRoot->update(function(array $state):array{
+    foreach(['MACAU','HONGKONG'] as $marketCode) {
+        $market = &$state['issueCatalog']['markets'][$marketCode];
+        foreach($market['items'] as &$issue) if($issue['issueNumber']===$market['current']) {
+            $issue['openAt']=date(DATE_ATOM,time()-3600);
+            $issue['drawAt']=date(DATE_ATOM,time()+3600);
+        }
+        unset($issue,$market);
+    }
+    return $state;
+});
+$marketWatch=array_values(array_filter($marketService->discover(['wx_account'=>'market-wx','rooms'=>[['group_id'=>'market@chatroom','group_name'=>'示例业务员一']], 'startedAt'=>time()-10800],'sqlite')['items'],fn($g)=>$g['salespersonId']==='1'))[0];
+$marketSettings=fn($watch,$patch)=>array_values(array_filter($marketService->saveGroup(array_replace(array_intersect_key($watch,array_flip(['wx_account','salespersonId','group_id','generation'])),$patch))['items'],fn($g)=>$g['salespersonId']==='1'))[0];
+try { $marketSettings($marketWatch,['autoSubmit'=>true]); throw new RuntimeException('enabled unconfigured market'); }
+catch(app\support\QuickParseException $e) { inbox_check($e->errorCode==='WECHAT_LOTTERY_REQUIRED','未配置彩种时拒绝开启整群自动录单'); }
+$marketWatch=$marketSettings($marketWatch,['lotteryCode'=>'MACAU']);
+$marketWatch=$marketSettings($marketWatch,['autoSubmit'=>true]);
+$marketWorker=new app\support\QuickTaskService($marketAccount);
+$marketIngest=function($id,$content) use ($marketService,&$marketWatch) { return $marketService->ingest(['wx_account'=>'market-wx','group_id'=>'market@chatroom','group_name'=>'示例业务员一','sender_id'=>'wxid_market','msg_id'=>$id,'msg_type'=>1,'content'=>$content,'msg_time'=>time(),'watchGeneration'=>$marketWatch['generation']],'sqlite')['message']; };
+sleep(1);
+$macauMessage=$marketIngest('9000000000000000001','特码 01 各0.1');
+inbox_check($macauMessage['status']==='QUEUED','明确配置澳门后自动入队');
+$marketWorker->tick();$marketWorker->tick();$marketWorker->tick();
+$macauDone=$marketService->detail($macauMessage['id']);
+inbox_check($macauDone['status']==='RECORDED'&&$marketRoot->read()['orders'][0]['lotteryCode']==='MACAU','澳门群自动单落入澳门彩种');
+$mismatch=$marketIngest('9000000000000000002','香港 特码 02 各0.1');
+inbox_check($mismatch['status']==='FAILED'&&$mismatch['errorCode']==='WECHAT_LOTTERY_MISMATCH','固定澳门群拒绝香港下注');
+$staleMarket=$marketIngest('9000000000000000006','特码 07 各0.1');
+inbox_check($staleMarket['status']==='QUEUED','彩种变更前的任务进入队列');
+$marketWatch=$marketSettings($marketWatch,['lotteryCode'=>'HONGKONG']);
+$marketWorker->tick();
+$staleMarketDone=$marketService->detail($staleMarket['id']);
+inbox_check($staleMarketDone['status']==='FAILED'&&$staleMarketDone['errorCode']==='WECHAT_BINDING_CHANGED','队列执行前彩种变更使旧任务失效');
+$marketWatch=$marketSettings($marketWatch,['autoSubmit'=>true]);
+sleep(1);
+$hongKongMessage=$marketIngest('9000000000000000003','特码 03 各0.1');
+inbox_check($hongKongMessage['status']==='QUEUED','明确配置香港后自动入队');
+$marketWorker->tick();$marketWorker->tick();$marketWorker->tick();
+$hongKongDone=$marketService->detail($hongKongMessage['id']);
+$hongKongOrders=array_values(array_filter($marketRoot->read()['orders'],fn($order)=>$order['quickTaskId']===$hongKongDone['taskId']));
+inbox_check($hongKongDone['status']==='RECORDED'&&count($hongKongOrders)===1&&$hongKongOrders[0]['lotteryCode']==='HONGKONG','香港群自动单落入香港彩种');
+$marketWatch=$marketSettings($marketWatch,['lotteryCode'=>'MIXED']);
+$marketWatch=$marketSettings($marketWatch,['autoSubmit'=>true]);
+sleep(1);
+$mixedMessage=$marketIngest('9000000000000000004',implode(PHP_EOL,['澳门 特码 04 各0.1','香港 特码 05 各0.1']));
+inbox_check($mixedMessage['status']==='QUEUED','港澳混合逐条标注后自动入队');
+$marketWorker->tick();$marketWorker->tick();$marketWorker->tick();
+$mixedDone=$marketService->detail($mixedMessage['id']);
+$mixedOrders=array_values(array_filter($marketRoot->read()['orders'],fn($order)=>$order['quickTaskId']===$mixedDone['taskId']));
+$mixedMarkets=array_column($mixedOrders,'lotteryCode');sort($mixedMarkets);
+inbox_check($mixedDone['status']==='RECORDED'&&$mixedMarkets===['HONGKONG','MACAU'],'混合群按每条显式地区分别落单');
+$missingRegion=$marketIngest('9000000000000000005','特码 06 各0.1');
+inbox_check($missingRegion['status']==='FAILED'&&$missingRegion['errorCode']==='WECHAT_REGION_REQUIRED','港澳混合缺少地区标注时拒绝自动录单');
+$marketWatch=$marketSettings($marketWatch,['lotteryCode'=>null]);
+inbox_check(!$marketWatch['autoSubmit']&&$marketWatch['lotteryCode']===null,'清除群彩种时同步关闭自动录单');
+try { $marketSettings($marketWatch,['autoSubmit'=>true]); throw new RuntimeException('re-enabled unconfigured market'); }
+catch(app\support\QuickParseException $e) { inbox_check($e->errorCode==='WECHAT_LOTTERY_REQUIRED','清除归属后仍禁止自动录单'); }
+
 $service->saveBinding(['wx_account'=>'wxid_self','group_id'=>'auto@chatroom','sender_id'=>'wxid_auto','salespersonId'=>'1','enabled'=>true,'autoSubmit'=>true]);
 $discover=fn($rooms)=>$service->discover(['wx_account'=>'wxid_self','rooms'=>$rooms,'startedAt'=>time()-10800],'sqlite')['items'];
 $find=fn($rows,$person)=>array_values(array_filter($rows,fn($g)=>$g['salespersonId']===$person))[0];
@@ -48,6 +114,9 @@ inbox_check($manualFirst['status']==='PENDING' && $manualFirst['salespersonId']=
 inbox_check(!in_array('disabled-person',array_column($list,'salespersonId'),true),'停用业务员不监听');
 try { $service->ingest(array_replace($autoMsg,['msg_id'=>'201','watchGeneration'=>$watch['generation'],'watchOwner'=>'2']),'callback');throw new RuntimeException('accepted other owner'); }
 catch (app\support\QuickParseException $e){inbox_check($e->errorCode==='GROUP_INACTIVE','禁止待发消息转给同名新业务员');}
+try { $settings($watch,['autoSubmit'=>true]); throw new RuntimeException('enabled auto-submit without a market'); }
+catch(app\support\QuickParseException $e) { inbox_check($e->errorCode==='WECHAT_LOTTERY_REQUIRED','旧群未配置彩种不能自动录单'); }
+$watch=$settings($watch,['lotteryCode'=>'MACAU']);
 $watch=$settings($watch,['autoSubmit'=>true]);
 sleep(1);
 $autoMsg['msg_time']=time();$autoMsg['watchGeneration']=$watch['generation'];

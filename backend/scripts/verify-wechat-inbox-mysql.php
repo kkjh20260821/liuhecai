@@ -27,7 +27,8 @@ $root->update(function($state){
 });
 $message['group_name']='示例业务员一';
 $watch=$service->discover(['wx_account'=>'wxid_self','rooms'=>[['group_id'=>$message['group_id'],'group_name'=>$message['group_name']]]],'sqlite')['items'][0];
-$watch=$service->saveGroup(array_replace($watch,['autoSubmit'=>true]))['items'][0];
+$watch=$service->saveGroup(array_replace($watch,['lotteryCode'=>'MACAU','fallbackPlayCode'=>'PING_MA','autoSubmit'=>true]))['items'][0];
+mysql_inbox_check($pdo->query("SELECT fallback_play_code FROM wechat_salesperson_watch WHERE salesperson_id='1' AND group_id='123456@chatroom'")->fetchColumn()==='PING_MA','MySQL 保存群默认玩法');
 mysql_inbox_check((int)$pdo->query('SELECT COUNT(*) FROM wechat_salesperson_watch WHERE auto_submit=1 AND started_at IS NOT NULL AND salesperson_id="1" AND group_id="123456@chatroom"')->fetchColumn()===1,'MySQL 实际群 ID、业务员、起始时间及整群开关');
 sleep(1);$message['watchGeneration']=$watch['generation'];$message['msg_time']=time();
 $binding=['wx_account'=>'wxid_self','group_id'=>'123456@chatroom','sender_id'=>'wxid_sales','salespersonId'=>'1','enabled'=>true,'autoSubmit'=>true];

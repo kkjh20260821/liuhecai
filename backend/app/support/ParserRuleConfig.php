@@ -13,9 +13,9 @@ final class ParserRuleConfig
         return hash('sha256',json_encode($canonical($value),JSON_UNESCAPED_UNICODE|JSON_PRESERVE_ZERO_FRACTION|JSON_THROW_ON_ERROR));
     }
 
-    public static function reference(array $state): array
+    public static function reference(array $state,?int $year=null): array
     {
-        $year=(int)substr(IssueCatalog::referenceIssue($state,'MACAU'),0,4);
+        $year=$year===null?(int)substr(IssueCatalog::referenceIssue($state,'MACAU'),0,4):ZodiacConfig::year($year);
         $zodiac=ZodiacConfig::read($state,$year);$conditions=ZodiacConfig::conditions($state,$year);
         $red=[1,2,7,8,12,13,18,19,23,24,29,30,34,35,40,45,46];$blue=[3,4,9,10,14,15,20,25,26,31,36,37,41,42,47,48];
         $value=['year'=>$year,'yearZodiac'=>$zodiac['yearZodiac'],'zodiacRevision'=>$zodiac['revision'],
