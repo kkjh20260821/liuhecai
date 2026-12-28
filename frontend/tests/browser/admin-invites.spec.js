@@ -1,6 +1,8 @@
 import {test,expect} from '@playwright/test'
 import path from 'node:path'
-const adminPath='/dfh-control-75d3957c717019e8',password='InviteBrowser_12345'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const adminPath=ADMIN_ENTRY,password='InviteBrowser_12345'
 const section=p=>p.locator('.admin-invite-page'),agents=p=>p.locator('.agent-rows article')
 const agent=(p,account)=>agents(p).filter({hasText:account})
 async function data(r){expect(r.ok(),await r.text()).toBeTruthy();return (await r.json()).data}

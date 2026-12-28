@@ -1,7 +1,9 @@
 import {test,expect} from '@playwright/test'
 import path from 'node:path'
 import fs from 'node:fs'
-const entry='/dfh-control-75d3957c717019e8',base='/api/admin/security-config',panel=p=>p.locator('.dfh-security'),rules=p=>panel(p).getByRole('region',{name:'接口访问频率规则'})
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const entry=ADMIN_ENTRY,base='/api/admin/security-config',panel=p=>p.locator('.dfh-security'),rules=p=>panel(p).getByRole('region',{name:'接口访问频率规则'})
 const source=JSON.parse(fs.readFileSync(path.resolve('../docs/evidence/admin-security-static.json'),'utf8')).syntheticReplayDTOs
 const errors=new WeakMap()
 test.beforeEach(async({page})=>{errors.set(page,[]);page.on('pageerror',e=>errors.get(page).push(e.message))})

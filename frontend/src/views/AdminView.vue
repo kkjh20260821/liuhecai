@@ -1,5 +1,6 @@
 <script setup>
 import { createRequestId } from '../domain/requestId'
+import { ADMIN_PATH, LEDGER_PATH } from '../domain/adminPaths'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
@@ -216,7 +217,7 @@ function sessionExpired() {
   memberBusy.value = false
   plansBusy.value = false
   rolesBusy.value = false; invitesBusy.value = false; parserBusy.value = false; regressionBusy.value = false; securityBusy.value = false; lotterySourcesBusy.value = false; lotteryManualBusy.value = false
-  router.replace(`${props.mode === 'admin' ? '/dfh-control-75d3957c717019e8' : '/dfh-ledger-4f87c2a91b6d'}/login?expired=1`)
+  router.replace(`${props.mode === 'admin' ? ADMIN_PATH : LEDGER_PATH}/login?expired=1`)
 }
 function openPassword() {
   if (readonly.value || navigationBlocked.value || !adminSession.value) return
@@ -239,7 +240,7 @@ function passwordChanged() {
   ledgerSession.value = null; scopes.value = []; walletConfirmation.value = null
 }
 function passwordLogin(changed) {
-  router.replace(`${props.mode === 'admin' ? '/dfh-control-75d3957c717019e8' : '/dfh-ledger-4f87c2a91b6d'}/login${changed ? '?passwordChanged=1' : ''}`)
+  router.replace(`${props.mode === 'admin' ? ADMIN_PATH : LEDGER_PATH}/login${changed ? '?passwordChanged=1' : ''}`)
 }
 
 function prepareWallet(action) {

@@ -1,6 +1,8 @@
 import {test,expect} from '@playwright/test'
 import path from 'node:path'
-const entry='/dfh-control-75d3957c717019e8',base='/api/admin/lottery',panel=page=>page.locator('.dfh-lottery-manual'),editDialog=page=>page.getByRole('dialog',{name:/修改开奖结果|开启下一期|确认设为本期/})
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const entry=ADMIN_ENTRY,base='/api/admin/lottery',panel=page=>page.locator('.dfh-lottery-manual'),editDialog=page=>page.getByRole('dialog',{name:/修改开奖结果|开启下一期|确认设为本期/})
 async function values(response,status=200){expect(response.status(),await response.text()).toBe(status);return (await response.json()).data}
 async function login(page){await values(await page.request.post('/api/admin/auth/login',{data:{username:'admin@example.test',password:'ChangeAdmin_12345'}}));await page.goto(entry);await page.getByRole('button',{name:'开奖管理',exact:true}).click();await expect(panel(page).locator('.admin-lottery')).toHaveAttribute('aria-busy','false');await expect(panel(page).getByRole('heading',{name:'澳门期次目录'})).toBeVisible()}
 async function pause(page){await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))}

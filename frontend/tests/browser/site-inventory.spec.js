@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
 
 async function login(page) {
   await page.goto('/bet-details')
@@ -26,8 +28,8 @@ const routes = [
   ['/rewards', '邀请奖励'],
   ['/tutorials', '教程中心'],
   ['/wechat-bind', '二维码已失效', false],
-  ['/dfh-control-75d3957c717019e8/login', '平台管理入口', false],
-  ['/dfh-ledger-4f87c2a91b6d/login', '财务查账入口', false],
+  [`${ADMIN_ENTRY}/login`, '平台管理入口', false],
+  [`${LEDGER_ENTRY}/login`, '财务查账入口', false],
 ]
 const shellBrands = Object.fromEntries(routes.filter(([, , hasShell = true]) => hasShell).map(([path]) => [path, ({ '/': '数据中心', '/sales': '大富豪', '/sales/add': '大富豪', '/sales/manager-replenishment/edit': '大富豪' })[path] || ({ '/bet-details': '统计明细', '/issues': '开奖数据', '/feedback': '意见反馈', '/subscription': '订阅管理', '/devices': '登录设备', '/rewards': '邀请奖励', '/tutorials': '教程中心' })[path] || '大富豪']))
 const shellSelection = {
@@ -66,12 +68,12 @@ test('workspace, admin, ledger and catch-all routes keep their intentional guard
   await page.goto('/trial-expired')
   await expect(page).toHaveURL('/')
 
-  await page.goto('/dfh-control-75d3957c717019e8')
-  await expect(page).toHaveURL('/dfh-control-75d3957c717019e8/login')
+  await page.goto(ADMIN_ENTRY)
+  await expect(page).toHaveURL(`${ADMIN_ENTRY}/login`)
   await expect(page.locator('body')).toContainText('平台管理入口')
 
   await page.goto('/dfh-ledger-4f87c2a91b6d/view')
-  await expect(page).toHaveURL('/dfh-ledger-4f87c2a91b6d/login')
+  await expect(page).toHaveURL(`${LEDGER_ENTRY}/login`)
   await expect(page.locator('body')).toContainText('财务查账入口')
 
   await page.goto('/banks/add')

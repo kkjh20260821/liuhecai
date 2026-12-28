@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { LEDGER_PATH } from '../domain/adminPaths'
 import { api } from '../api'
 
 const options = [['OVERVIEW', '数据总览'], ['MEMBERS', '会员管理'], ['PAYMENTS', '充值汇总']]
@@ -109,7 +110,7 @@ defineExpose({ refresh: load })
       <div><h2>授权码已生成</h2><p>完整授权码仅本次显示，请妥善保存。可在下方随时撤销。</p></div>
       <label class="field-label">授权码<input ref="codeInput" :value="accessCode" readonly autocomplete="off" spellcheck="false"></label>
       <button class="button button-primary" @click="copyCode">复制授权码</button>
-      <RouterLink class="text-button" to="/dfh-ledger-4f87c2a91b6d/login">前往财务查账入口</RouterLink>
+      <RouterLink class="text-button" :to="`${LEDGER_PATH}/login`">前往财务查账入口</RouterLink>
     </section>
     <section class="panel grant-list">
       <header><div><h2>我发出的授权</h2><small>共 {{ summary.outgoing.length }} 条</small></div><button class="button" :disabled="loading || saving || revoking" @click="load">{{ loading ? '加载中…' : '刷新授权' }}</button></header>

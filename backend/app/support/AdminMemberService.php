@@ -8,7 +8,7 @@ final class AdminMemberService
 
     public static function capabilities(): array
     {
-        return ['displayName'=>true,'status'=>true,'forceLogout'=>true,'unlock'=>true,'password'=>true,'entryCode'=>true,'extendExpiry'=>true,
+        return ['create'=>true,'displayName'=>true,'status'=>true,'forceLogout'=>true,'unlock'=>true,'password'=>true,'entryCode'=>true,'extendExpiry'=>true,
             'extendAllExpiry'=>true,'membership'=>true,'accountWalletRecharge'=>true,'accountWalletDebit'=>true,'temporaryRankingLimit'=>false,'wallet'=>true,'rewardRate'=>false];
     }
 
@@ -103,7 +103,7 @@ final class AdminMemberService
         $actor=self::actor($this->store->read(),$token,false);
         return ['id'=>$actor['id']??'admin:'.$actor['login'],'username'=>$actor['login'],'displayName'=>$actor['displayName']??$actor['login'],
             'roles'=>$actor['roles'],'permissions'=>$actor['permissions']??[],'readOnly'=>false,
-            'memberCapabilities'=>$actor['_memberAccess']?self::capabilities():array_fill_keys(array_keys(self::capabilities()),false),'memberScope'=>self::scope($actor),
+            'memberCapabilities'=>$actor['_memberAccess']?array_replace(self::capabilities(),['create'=>$actor['_all']]):array_fill_keys(array_keys(self::capabilities()),false),'memberScope'=>self::scope($actor),
             'planCapabilities'=>AdminPlanService::capabilities($actor)];
     }
     public function listing(string $token,array $query=[]): array
@@ -245,6 +245,83 @@ final class AdminMemberService
         else $out['amount']=self::cents($input['amount']??null);
         return $out;
     }
+    private static function createInput(array $input,string $header): array
+    {
+        $allowed=['account','displayName','password','confirmPassword','planCode','catalogVersion','rewardRate','parentAccountId','reason'];
+        if(array_diff(array_keys($input),array_merge($allowed,['requestId'])))throw new \InvalidArgumentException('创建会员字段无效或包含未知字段');
+        $requestId=$input['requestId']??$header;
+        if(!is_string($requestId)||!preg_match('/^[A-Za-z0-9_-]{8,100}$/D',$requestId)||($header!==''&&$header!==$requestId))throw new \InvalidArgumentException('缺少或不一致的请求编号');
+        $account=MemberAccountName::normalize($input['account']??null);
+        $displayName=$input['displayName']??null;
+        if(!is_string($displayName)||!mb_check_encoding($displayName,'UTF-8'))throw new \InvalidArgumentException('会员姓名无效');
+        $displayName=preg_replace('/^\s+|\s+$/u','',$displayName);
+        if($displayName===''||mb_strlen($displayName)>64)throw new \InvalidArgumentException('会员姓名须为1至64字');
+        $password=$input['password']??null;
+        if(!is_string($password)||!mb_check_encoding($password,'UTF-8')||mb_strlen($password)<6||strlen($password)>72||str_contains($password,"\0"))throw new \InvalidArgumentException('密码至少6个字符，UTF-8长度最多72字节');
+        if(($input['confirmPassword']??null)!==$password)throw new \InvalidArgumentException('两次密码不一致');
+        $planCode=$input['planCode']??null;
+        if(!is_string($planCode)||!preg_match('/^[A-Z][A-Z0-9_]{1,39}$/D',$planCode)||$planCode==='TRIAL')throw new \InvalidArgumentException('请选择有效的正式套餐');
+        $catalogVersion=$input['catalogVersion']??null;
+        if(!is_string($catalogVersion)||!preg_match('/^[A-Za-z0-9_-]{1,100}$/D',$catalogVersion))throw new \InvalidArgumentException('套餐版本无效，请重新读取');
+        $reward=$input['rewardRate']??null;
+        if($reward!==null&&(!is_int($reward)&&!is_float($reward)&&!is_string($reward)||!preg_match('/^\d{1,3}(?:\.\d{1,2})?$/D',(string)$reward)||(float)$reward>100))throw new \InvalidArgumentException('返利比例须为0至100，最多两位小数');
+        $reason=$input['reason']??'';
+        if(!is_string($reason)||!mb_check_encoding($reason,'UTF-8')||mb_strlen(trim($reason))>200)throw new \InvalidArgumentException('创建原因不能超过200字');
+        $parent=$input['parentAccountId']??null;
+        if($parent!==null&&(!is_string($parent)||$parent===''||strlen($parent)>100))throw new \InvalidArgumentException('上级会员编号无效');
+        return ['requestId'=>$requestId,'account'=>$account,'displayName'=>$displayName,'password'=>$password,
+            'planCode'=>$planCode,'catalogVersion'=>$catalogVersion,'rewardRate'=>$reward===null?0.0:(float)$reward,'parentAccountId'=>$parent?:null,'reason'=>trim($reason)];
+    }
+
+    /** Administrator-created formal member: no wallet debit, full-price plan snapshot bound immediately. */
+    public function create(string $token,array $input,string $header=''): array
+    {
+        $data=self::createInput($input,$header);$result=[];
+        $this->store->update(function(array $s)use($token,$data,&$result){
+            $actor=self::actor($s,$token);
+            if(!$actor['_all'])throw new AccountException('FORBIDDEN','仅平台总管理员可直接开通正式会员',403);
+            $safe=$data;unset($safe['password']);
+            $finger=hash('sha256',json_encode(['create',$data['account'],$safe],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
+            $key=hash('sha256',$actor['login'].'|create|'.$data['requestId']);$old=$s['adminMemberReceipts'][$key]??null;
+            if($old){
+                if(!hash_equals($old['hash']??'',$finger)||($data['password']!==''&&!password_verify($data['password'],$old['passwordProof']??'')))throw new AccountException('IDEMPOTENCY_CONFLICT','相同请求编号的内容不同',409);
+                foreach($old['targetIds']??[] as $targetId)self::target($s,$actor,$targetId);
+                $result=array_merge($old['response'],['replayed'=>true]);return $s;
+            }
+            $parentId=$data['parentAccountId']??($actor['businessAccountId']??AccountDirectory::primary($s)['id']);
+            $parent=self::target($s,$actor,$parentId);
+            if(($parent['status']??'ACTIVE')!=='ACTIVE')throw new AccountException('MEMBER_PARENT_DISABLED','上级会员已停用，请先恢复其登录',409);
+            $login=$data['account'];
+            foreach(array_merge(array_values(AccountDirectory::all($s)),array_values($s['adminCredentials']??[])) as $existing)if(strcasecmp($existing['login']??'',$login)===0)throw new AccountException('INVITE_ACCOUNT_EXISTS','登录账号已被使用',409);
+            foreach($s['inviteDrafts']??[] as $draft)if(strcasecmp($draft['account']??'',$login)===0&&empty($draft['consumedAt'])&&strtotime($draft['expiresAt']??'')>time())throw new AccountException('INVITE_ACCOUNT_EXISTS','登录账号已被预留',409);
+            $catalog=(new MembershipCatalog())->read($s);$plan=null;
+            if($data['catalogVersion']!==$catalog['catalogVersion'])throw new AccountException('CATALOG_CHANGED','套餐配置已变化，请重新读取后确认',409);
+            foreach($catalog['plans'] as $p)if($p['planCode']===$data['planCode']&&($p['active']??false)&&$p['planCode']!=='TRIAL'){$plan=$p;break;}
+            if(!$plan)throw new AccountException('PLAN_UNAVAILABLE','套餐不存在或未启用',404);
+            if((float)$data['rewardRate']>(float)($parent['rewardRate']??0))throw new AccountException('RATE_ABOVE_OWNER','返利比例超过上级可分配上限',422);
+            $at=gmdate(DATE_ATOM);$id='account_'.bin2hex(random_bytes(12));
+            $row=['id'=>$id,'login'=>$data['account'],'displayName'=>$data['displayName'],'passwordHash'=>password_hash($data['password'],PASSWORD_BCRYPT),
+                'parentId'=>$parent['id'],'depth'=>($parent['depth']??0)+1,'status'=>'ACTIVE','roles'=>['BOSS'],'permissions'=>$plan['permissions'],
+                'version'=>1,'revision'=>1,'membershipRevision'=>1,'membershipStatus'=>'PAID','planCode'=>$plan['planCode'],'planName'=>$plan['planName'],
+                'expiresAt'=>gmdate(DATE_ATOM,time()+(int)$plan['durationDays']*86400),'rewardRate'=>$data['rewardRate'],'remark'=>$data['reason'],
+                'createdAt'=>$at,'remarkCreatedBy'=>$actor['login'],'createdAtIp'=>null];
+            $snapshot=MembershipPurchaseService::snapshot($plan,$catalog);
+            $s['membershipPlanSnapshots'][$snapshot['snapshotId']]??=$snapshot;
+            $bindingId='binding_'.bin2hex(random_bytes(12));
+            $binding=$s['membershipBindings'][$bindingId]=['bindingId'=>$bindingId,'accountId'=>$id,'sourceType'=>'ADMIN_MEMBERSHIP','sourceId'=>$id,
+                'planSnapshotId'=>$snapshot['snapshotId'],'quotedAt'=>$at,'effectiveAt'=>$at,'expiryAtAtCommit'=>$row['expiresAt'],'membershipRevision'=>1,'createdAt'=>$at];
+            $row['activeMembershipBindingId']=$bindingId;AccountDirectory::save($s,$row);
+            $auditId='member_create_'.bin2hex(random_bytes(12));
+            $s['adminMemberAudit'][]=['id'=>$auditId,'actor'=>$actor['login'],'accountId'=>$id,'action'=>'MEMBER_CREATED_BY_ADMIN',
+                'planCode'=>$plan['planCode'],'rewardRate'=>number_format($data['rewardRate'],2,'.',''),'reason'=>$data['reason'],'requestId'=>$data['requestId'],'createdAt'=>$at];
+            $result=['requestId'=>$data['requestId'],'operation'=>'create','affectedMembers'=>1,'skippedMembers'=>0,'member'=>self::dto($s,$row,$actor,time()),
+                'planCode'=>$plan['planCode'],'planName'=>$plan['planName'],'expiresAt'=>$row['expiresAt'],'replayed'=>false];
+            $s['adminMemberReceipts'][$key]=['hash'=>$finger,'passwordProof'=>$row['passwordHash'],'targetIds'=>[$id],'response'=>$result,'createdAt'=>$at];
+            if($this->store instanceof MySqlStore)(new MembershipPurchaseRepository($this->store))->mirrorAdminGrant($s,$snapshot,$binding);
+            return $s;
+        });return $result;
+    }
+
     public function membershipOptions(string $token,string $id): array {
         $state=$this->store->read();$actor=self::actor($state,$token);$a=self::target($state,$actor,$id);$cat=(new MembershipCatalog())->read($state);$plans=[];
         foreach($cat['plans'] as $p)if($p['planCode']!=='TRIAL'&&(($p['active']??false)||$p['planCode']==($a['planCode']??'')))$plans[]=$p;

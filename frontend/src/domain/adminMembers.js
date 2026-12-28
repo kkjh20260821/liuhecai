@@ -5,7 +5,7 @@ export const adminMemberFilters = Object.freeze([
   { key: 'expired', name: '已过期' }, { key: 'disabled', name: '禁止登录' },
   { key: 'locked', name: '登录锁定' }
 ])
-export const adminMemberActions = Object.freeze(['displayName', 'status', 'forceLogout', 'unlock', 'password', 'entryCode', 'extendExpiry', 'extendAllExpiry', 'membership', 'accountWalletRecharge', 'accountWalletDebit'])
+export const adminMemberActions = Object.freeze(['create', 'displayName', 'status', 'forceLogout', 'unlock', 'password', 'entryCode', 'extendExpiry', 'extendAllExpiry', 'membership', 'accountWalletRecharge', 'accountWalletDebit'])
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const invalid = () => new Error('会员资料格式不完整，请刷新重试')
 const string = value => typeof value === 'string' ? value : ''
@@ -98,7 +98,7 @@ export function adminMemberTree(relations, members, keyword = '', collapsed = ne
 
 export function canManageMember(session, row, action) {
   if (!session || session.readOnly || session.memberScope?.mode === 'NONE' || !adminMemberActions.includes(action) || session.memberCapabilities?.[action] !== true) return false
-  return action === 'extendAllExpiry' ? true : !!row && row.capabilities?.[action] === true
+  return ['extendAllExpiry', 'create'].includes(action) ? true : !!row && row.capabilities?.[action] === true
 }
 
 export function adminMemberMoney(value) { return value === null || value === undefined || !Number.isFinite(value) ? '—' : new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(value) }
@@ -137,6 +137,29 @@ export function createAdminMemberMutation(action, member, draft, requestId) {
   return Object.freeze({ action, path: action === 'extendAllExpiry' ? `/api/admin/members/${suffix}` : `/api/admin/members/${encodeURIComponent(member.userId)}/${suffix}`, method: ['displayName', 'status', 'password', 'entryCode'].includes(action) ? 'PUT' : 'POST', body: Object.freeze(body), requestId })
 }
 
+/** Build the administrator formal-member creation. No wallet debit; plan bound immediately. */
+export function createAdminMemberCreation(draft, requestId, catalogVersion) {
+  if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(requestId)) throw new Error('操作标识无效，请重新打开表单')
+  const account = string(draft.account).trim().toLowerCase()
+  if (account.length > 128 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account)) throw new Error('请输入有效的邮箱账号，最多 128 字符')
+  if (typeof catalogVersion !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(catalogVersion)) throw new Error('套餐版本无效，请重新读取')
+  const displayName = string(draft.displayName).trim()
+  if (!displayName || [...displayName].length > 64) throw new Error('会员姓名须为1至64字')
+  const password = string(draft.newPassword)
+  if ([...password].length < 6 || new TextEncoder().encode(password).length > 72) throw new Error('密码至少6个字符，且不能超过72个UTF-8字节')
+  if (password !== draft.confirmPassword) throw new Error('两次输入的密码不一致')
+  const planCode = string(draft.planCode).trim()
+  if (!/^[A-Z][A-Z0-9_]{1,39}$/.test(planCode) || planCode === 'TRIAL') throw new Error('请选择有效的正式套餐')
+  const rate = string(draft.rewardRate).trim() || '0'
+  if (!/^\d{1,3}(?:\.\d{1,2})?$/.test(rate) || Number(rate) > 100) throw new Error('返水比例须为0至100，最多两位小数')
+  const parent = string(draft.parentAccountId).trim()
+  if (parent && !identifier(parent)) throw new Error('上级会员编号无效，请刷新会员列表')
+  const reason = string(draft.reason).trim()
+  if (reason.length > 200) throw new Error('创建原因不能超过200字')
+  const body = Object.freeze({ account, displayName, password, confirmPassword: password, planCode, catalogVersion, rewardRate: rate, parentAccountId: parent || null, reason, requestId })
+  return Object.freeze({ action: 'create', path: '/api/admin/members/create', method: 'POST', body, requestId })
+}
+
 /** Build the immutable, replay-safe administrator wallet mutation. */
 export function createAdminWalletMutation(action, member, draft, requestId) {
   if (!['accountWalletRecharge', 'accountWalletDebit'].includes(action)) throw new Error('钱包操作无效')
@@ -172,7 +195,7 @@ export function validateAdminMemberMutationResult(payload, attempt) {
   let member = null
   if (attempt.action !== 'extendAllExpiry') {
     member = normalizeAdminMembers([payload.member])[0]
-    if (member.userId !== decodeURIComponent(attempt.path.split('/').at(-2))) throw new Error('操作返回的会员不一致，请重试本次操作')
+    if (attempt.action === 'create' ? member.account !== attempt.body.account || member.planCode !== attempt.body.planCode : member.userId !== decodeURIComponent(attempt.path.split('/').at(-2))) throw new Error('操作返回的会员不一致，请重试本次操作')
   }
   return { member, affectedMembers: payload.affectedMembers, skippedMembers: count(payload.skippedMembers) ?? 0, replayed: payload.replayed === true }
 }

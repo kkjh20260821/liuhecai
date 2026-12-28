@@ -1,6 +1,10 @@
 import {test,expect} from '@playwright/test'
+const { adminEntryPaths } = require('./adminEntryPaths')
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminEntryPaths()
 import path from 'node:path'
-const entry='/dfh-control-75d3957c717019e8',base='/api/admin/regression-cases',panel=p=>p.locator('.dfh-regression'),dialog=p=>p.getByRole('dialog',{name:'审核案例',exact:true})
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const entry=ADMIN_ENTRY,base='/api/admin/regression-cases',panel=p=>p.locator('.dfh-regression'),dialog=p=>p.getByRole('dialog',{name:'审核案例',exact:true})
 const errors=new WeakMap()
 test.beforeEach(async({page})=>{errors.set(page,[]);page.on('pageerror',e=>errors.get(page).push(e.message))})
 test.afterEach(async({page})=>expect(errors.get(page)).toEqual([]))

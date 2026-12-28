@@ -1,8 +1,10 @@
 import {test,expect} from '@playwright/test'
 import path from 'node:path'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
 const base='/api/admin/lottery',panel=page=>page.locator('.dfh-lottery-manual'),dialog=page=>page.getByRole('dialog',{name:'开奖数据源',exact:true})
 async function data(r,status=200){expect(r.status(),await r.text()).toBe(status);return (await r.json()).data}
-async function login(page){await data(await page.request.post('/api/admin/auth/login',{data:{username:'admin@example.test',password:'ChangeAdmin_12345'}}));await page.goto('/dfh-control-75d3957c717019e8');await page.getByRole('button',{name:'开奖管理',exact:true}).click();await expect(panel(page).locator('.admin-lottery')).toHaveAttribute('aria-busy','false')}
+async function login(page){await data(await page.request.post('/api/admin/auth/login',{data:{username:'admin@example.test',password:'ChangeAdmin_12345'}}));await page.goto(ADMIN_ENTRY);await page.getByRole('button',{name:'开奖管理',exact:true}).click();await expect(panel(page).locator('.admin-lottery')).toHaveAttribute('aria-busy','false')}
 async function source(page,name,suffix,priority){return data(await page.request.post(base+'/sources?lotteryCode=MACAU',{data:{name,endpoint:'http://127.0.0.1:8794'+suffix,priority,format:'STANDARD_JSON',enabled:true,revision:0,requestId:crypto.randomUUID()}}))}
 async function mode(page,value){const s=await data(await page.request.get(base+'/settings/MACAU'));return data(await page.request.put(base+'/settings/MACAU',{data:{autoMode:value,openTime:s.openTime,drawTime:s.drawTime,expectedRevision:s.revision,requestId:crypto.randomUUID()}}))}
 

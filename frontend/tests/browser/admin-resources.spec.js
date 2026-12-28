@@ -1,7 +1,9 @@
 import {test,expect} from '@playwright/test'
 import path from 'node:path'
 import fs from 'node:fs/promises'
-const entry='/dfh-control-75d3957c717019e8',base='/api/admin/security-config/resources',panel=page=>page.locator('.dfh-resources')
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const entry=ADMIN_ENTRY,base='/api/admin/security-config/resources',panel=page=>page.locator('.dfh-resources')
 const values=async response=>{expect(response.status(),await response.text()).toBe(200);return (await response.json()).data}
 async function login(page){await values(await page.request.post('/api/admin/auth/login',{data:{username:'admin@example.test',password:'ChangeAdmin_12345'}}));await page.goto(entry);await page.getByRole('button',{name:'数据管理',exact:true}).click();await expect(panel(page).locator('.resource-cards article')).toHaveCount(4,{timeout:20000})}
 async function refresh(page){await panel(page).locator('.resource-actions').getByRole('button',{name:'↻ 刷新',exact:true}).click();await expect(panel(page).locator('.data-management')).toHaveAttribute('aria-busy','false')}

@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test'
 import path from 'node:path'
-const adminPath = '/dfh-control-75d3957c717019e8'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const adminPath = ADMIN_ENTRY
 async function open(page) {
   await page.goto(`${adminPath}/login`)
   await page.getByLabel('账号', { exact: true }).fill(process.env.DEMO_ADMIN_LOGIN || 'admin@example.test')

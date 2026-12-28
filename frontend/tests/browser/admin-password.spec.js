@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test'
 import path from 'node:path'
-const admin = '/dfh-control-75d3957c717019e8', ledger = '/dfh-ledger-4f87c2a91b6d'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const admin = ADMIN_ENTRY, ledger = LEDGER_ENTRY
 const original = process.env.DEMO_ADMIN_PASSWORD || 'ChangeAdmin_12345'
 const username = process.env.DEMO_ADMIN_LOGIN || 'admin@example.test'
 const updated = 'Browser_Password_987'

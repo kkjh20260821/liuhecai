@@ -1,6 +1,10 @@
 import {test,expect} from '@playwright/test'
+const { adminEntryPaths } = require('./adminEntryPaths')
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminEntryPaths()
 import path from 'node:path'
-const entry='/dfh-control-75d3957c717019e8',base='/api/admin/lottery/sources',dialog=page=>page.getByRole('dialog',{name:'开奖数据源',exact:true})
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const entry=ADMIN_ENTRY,base='/api/admin/lottery/sources',dialog=page=>page.getByRole('dialog',{name:'开奖数据源',exact:true})
 async function values(response,status=200){expect(response.status(),await response.text()).toBe(status);return (await response.json()).data}
 async function login(page){await values(await page.request.post('/api/admin/auth/login',{data:{username:'admin@example.test',password:'ChangeAdmin_12345'}}));await page.goto(entry);await page.getByRole('button',{name:'开奖管理',exact:true}).click()}
 async function open(page,market='澳门'){await page.locator('.dfh-lottery-manual').getByRole('button',{name:market,exact:true}).click();await page.getByRole('button',{name:'管理开奖数据源',exact:true}).click();await expect(dialog(page)).toBeVisible();await expect(dialog(page).getByText('正在读取数据源…')).toHaveCount(0)}

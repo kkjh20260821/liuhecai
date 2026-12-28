@@ -1,9 +1,13 @@
 import {test,expect} from '@playwright/test'
+const { adminEntryPaths } = require('./adminEntryPaths')
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminEntryPaths()
 import fs from 'node:fs/promises'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
 const base='/api/admin/lottery/deletions',query='?lotteryCode=MACAU',baseline=process.env.DFH_DELETION_CURRENT_BASELINE==='true'
 const modal=page=>page.locator('.issue-deletion-dialog')
 async function data(response){expect(response.ok(),await response.text()).toBe(true);return(await response.json()).data}
-async function admin(page){await data(await page.request.post('/api/admin/auth/login',{data:{username:'admin@example.test',password:'ChangeAdmin_12345'}}));await page.goto('/dfh-control-75d3957c717019e8');await page.getByRole('button',{name:'开奖管理',exact:true}).click();await expect(page.locator('.dfh-lottery-manual .admin-lottery')).toHaveAttribute('aria-busy','false')}
+async function admin(page){await data(await page.request.post('/api/admin/auth/login',{data:{username:'admin@example.test',password:'ChangeAdmin_12345'}}));await page.goto(ADMIN_ENTRY);await page.getByRole('button',{name:'开奖管理',exact:true}).click();await expect(page.locator('.dfh-lottery-manual .admin-lottery')).toHaveAttribute('aria-busy','false')}
 async function open(page){await page.locator('[data-issue="2026801"]').getByRole('button',{name:/删除|查看清理结果/}).click();await expect(modal(page)).toBeVisible()}
 const queued={id:'controlled-purge',lotteryCode:'MACAU',issueNumber:'2026801',generation:1,revision:1,status:'QUEUED',prepared:false,fenced:false,completed:0,total:0,createdAt:'2026-11-28T00:00:00Z',updatedAt:'2026-11-28T00:00:01Z',finishedAt:null,error:null}
 const reply=(route,value)=>route.fulfill({json:{code:'0',message:'Explicit controlled webpage DTO',data:value}})

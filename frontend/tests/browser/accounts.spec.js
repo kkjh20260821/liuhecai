@@ -1,6 +1,8 @@
 import {test,expect} from '@playwright/test'
 import path from 'node:path'
-const password='IsolatedTrial_123',adminPath='/dfh-control-75d3957c717019e8'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const password='IsolatedTrial_123',adminPath=ADMIN_ENTRY
 async function login(page,account='demo@example.test',pass='ChangeMe_12345',url='/rewards'){
   await page.goto(url);await page.getByLabel('access',{exact:true}).fill('local-demo-gate');await page.getByRole('button',{name:'下一步',exact:true}).click();await page.getByLabel('账号',{exact:true}).fill(account);await page.getByLabel('密码',{exact:true}).fill(pass);await page.getByRole('button',{name:'登录',exact:true}).click();await expect(page).toHaveURL(url)
 }

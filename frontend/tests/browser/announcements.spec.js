@@ -1,6 +1,10 @@
 import { test, expect } from '@playwright/test'
+const { adminEntryPaths } = require('./adminEntryPaths')
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminEntryPaths()
 import path from 'node:path'
-const adminPath='/dfh-control-75d3957c717019e8'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const adminPath=ADMIN_ENTRY
 const apiPath='/api/admin/announcements'
 const screenshots=path.resolve('../docs/verification')
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=','base64')

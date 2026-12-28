@@ -3,6 +3,8 @@ import { createRequestId } from '../domain/requestId'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { api } from '../api'
+import { createAdminMemberCreation } from '../domain/adminMembers'
+import { normalizeAdminPlanCatalog } from '../domain/adminPlans'
 import {
   adminMemberFilters, normalizeAdminMemberSession, normalizeAdminMembers, normalizeAdminRelations,
   memberLocked, memberInCategory, filterAdminMembers, adminMemberTree, canManageMember,
@@ -33,8 +35,8 @@ const countText = value => value === null || value === undefined ? '—' : Strin
 const rate = row => row?.rewardRate === null || row?.rewardRate === undefined ? '—' : `${row.rewardRate.toFixed(2)}%`
 const presence = row => row?.online === true ? '在线' : row?.online === false ? '离线' : '—'
 const badge = value => ['TRIAL', 'PAID', 'EXPIRED', 'ENABLED', 'DISABLED', 'DELETED', 'DEMO', 'LOCKED'].includes(value) ? value.toLowerCase() : 'unknown'
-const title = computed(() => ({ displayName: '修改会员姓名', status: modal.value?.draft.status === 'DISABLED' ? '禁止登录' : '恢复登录', forceLogout: '强制全部下线', unlock: '解除登录锁定', password: '重置会员密码', entryCode: '设置会员入口口令', extendExpiry: '延长会员有效期', extendAllExpiry: '延长全部会员有效期', membership: '调整会员套餐', accountWalletRecharge: '会员钱包上分', accountWalletDebit: '会员钱包下分' })[modal.value?.action] || '')
-const confirmText = computed(() => ({ displayName: '确认修改', status: modal.value?.draft.status === 'DISABLED' ? '确认停用' : '确认启用', forceLogout: '确认强制下线', unlock: '确认解除锁定', password: '确认重置', entryCode: modal.value?.draft.restoreShared ? '确认恢复公共口令' : '保存入口口令', extendExpiry: '确认延期', extendAllExpiry: '确认全部延期', membership: '确认全价调整', accountWalletRecharge: '确认上分', accountWalletDebit: '确认下分' })[modal.value?.action] || '确认')
+const title = computed(() => ({ create: '添加会员', displayName: '修改会员姓名', status: modal.value?.draft.status === 'DISABLED' ? '禁止登录' : '恢复登录', forceLogout: '强制全部下线', unlock: '解除登录锁定', password: '重置会员密码', entryCode: '设置会员入口口令', extendExpiry: '延长会员有效期', extendAllExpiry: '延长全部会员有效期', membership: '调整会员套餐', accountWalletRecharge: '会员钱包上分', accountWalletDebit: '会员钱包下分' })[modal.value?.action] || '')
+const confirmText = computed(() => ({ create: '创建会员', displayName: '确认修改', status: modal.value?.draft.status === 'DISABLED' ? '确认停用' : '确认启用', forceLogout: '确认强制下线', unlock: '确认解除锁定', password: '确认重置', entryCode: modal.value?.draft.restoreShared ? '确认恢复公共口令' : '保存入口口令', extendExpiry: '确认延期', extendAllExpiry: '确认全部延期', membership: '确认全价调整', accountWalletRecharge: '确认上分', accountWalletDebit: '确认下分' })[modal.value?.action] || '确认')
 const isExpiry = computed(() => ['extendExpiry', 'extendAllExpiry'].includes(modal.value?.action))
 const isWalletAction = computed(() => ['accountWalletRecharge', 'accountWalletDebit'].includes(modal.value?.action))
 const editable = computed(() => !saving.value && !modal.value?.uncertain)
@@ -109,6 +111,14 @@ function closeDrawer() {
   selected.value = null
   nextTick(() => { if (drawerTrigger?.isConnected) drawerTrigger.focus() })
 }
+function openCreate() {
+  if (busy.value || !session.value?.memberCapabilities?.create || session.value.memberScope?.mode === 'NONE') return
+  modalTrigger = document.activeElement
+  const draft = { account: '', displayName: '', newPassword: '', confirmPassword: '', planCode: '', rewardRate: '0', parentAccountId: '', reason: '' }
+  modal.value = { action: 'create', member: null, draft, attempt: null, error: '', uncertain: false, conflict: false }
+  nextTick(() => focusModal())
+  void loadCreatePlans()
+}
 function openAction(action, member = null) {
   if (busy.value || !allowed(member, action)) return
   modalTrigger = document.activeElement
@@ -116,6 +126,22 @@ function openAction(action, member = null) {
   modal.value = { action, member: member ? { ...member } : null, draft, attempt: null, error: '', uncertain: false, conflict: false }
   nextTick(() => focusModal())
   if (action === 'membership') void loadMembershipPlans()
+}
+let createPlans = ref([]), createPlanLoading = ref(false), createPlanError = ref(''), createCatalogVersion = ref('')
+async function loadCreatePlans() {
+  const target = modal.value
+  if (!target || target.action !== 'create') return
+  createPlans.value = []; createPlanLoading.value = true; createPlanError.value = ''
+  try {
+    const rows = normalizeAdminPlanCatalog(await api.get('/api/admin/plans'))
+    if (modal.value !== target) return
+    const paid = rows.filter(p => p.planCode !== 'TRIAL' && p.active)
+    if (!paid.length) throw new Error('当前没有可分配的正式套餐')
+    createPlans.value = paid.map(p => ({ planCode: p.planCode, planName: p.planName, price: p.price, durationDays: p.durationDays }))
+    createCatalogVersion.value = rows[0].catalogVersion
+    if (!createPlans.value.some(p => p.planCode === target.draft.planCode)) target.draft.planCode = createPlans.value[0].planCode
+  } catch (cause) { if (modal.value === target) createPlanError.value = cause.message || '套餐目录读取失败' }
+  finally { if (modal.value === target) createPlanLoading.value = false }
 }
 async function loadMembershipPlans() {
   const target = modal.value
@@ -150,6 +176,7 @@ async function refreshDraft() {
   target.member = latest ? { ...latest } : null; target.attempt = null; target.conflict = false
   target.error = ''; notice.value = '已更新会员版本，表单内容已保留，请核对后再次确认'
   if (target.action === 'membership') await loadMembershipPlans()
+  if (target.action === 'create') await loadCreatePlans()
 }
 
 async function submit() {
@@ -160,7 +187,8 @@ async function submit() {
   try {
     if (!target.attempt) {
       const key = createRequestId()
-      target.attempt = target.action === 'membership' ? createAdminMembershipMutation(target.member, target.draft, key)
+      target.attempt = target.action === 'create' ? createAdminMemberCreation(target.draft, key, createCatalogVersion.value)
+        : target.action === 'membership' ? createAdminMembershipMutation(target.member, target.draft, key)
         : isWalletAction.value ? createAdminWalletMutation(target.action, target.member, target.draft, key)
           : retainedAdminMemberAttempt(null, target.action, target.member, target.draft, key)
     }
@@ -182,6 +210,9 @@ async function submit() {
     if (attempt.action === 'membership') {
       if (!payload || payload.requestId !== attempt.requestId || !payload.member || !Number.isSafeInteger(payload.affectedMembers) || payload.affectedMembers !== 1) throw new Error('套餐调整回执不完整，请使用原请求重试核对')
     }
+    if (attempt.action === 'create') {
+      if (!payload || payload.requestId !== attempt.requestId || !payload.member || payload.operation !== 'create') throw new Error('创建回执不完整，请使用原请求重试核对')
+    }
     return validateAdminMemberMutationResult(payload, attempt)
   })
   writeRequest = request
@@ -198,10 +229,11 @@ async function submit() {
       }
     }
     if (result.member) {
-      members.value = members.value.map(row => row.userId === result.member.userId ? result.member : row)
+      if (!members.value.some(row => row.userId === result.member.userId)) members.value = [result.member, ...members.value]
+      else members.value = members.value.map(row => row.userId === result.member.userId ? result.member : row)
       if (selected.value?.userId === result.member.userId) selected.value = result.member
     }
-    const messages = { displayName: '会员姓名已更新', status: '会员状态已更新，原会话已失效', forceLogout: '会员已强制下线', unlock: '该会员可定位的登录锁定已解除', password: '会员密码已重置，全部设备已下线', entryCode: attempt.body.restoreShared ? '已恢复公共入口口令' : '会员入口口令已更新', membership: '已按所选正式套餐价格调整会员套餐', accountWalletRecharge: '已完成会员钱包本地上分', accountWalletDebit: '已完成会员钱包本地下分' }
+    const messages = { create: '会员创建成功，可用所设账号密码登录', displayName: '会员姓名已更新', status: '会员状态已更新，原会话已失效', forceLogout: '会员已强制下线', unlock: '该会员可定位的登录锁定已解除', password: '会员密码已重置，全部设备已下线', entryCode: attempt.body.restoreShared ? '已恢复公共入口口令' : '会员入口口令已更新', membership: '已按所选正式套餐价格调整会员套餐', accountWalletRecharge: '已完成会员钱包本地上分', accountWalletDebit: '已完成会员钱包本地下分' }
     notice.value = isExpiry.value ? `已为 ${result.affectedMembers} 位会员延长 ${attempt.body.days} 天${result.skippedMembers ? `；另有 ${result.skippedMembers} 位会员不适用延期，已跳过` : ''}` : messages[target.action]
     target.uncertain = false; saving.value = false; writeRequest = undefined; closeAction()
     await refresh({ quiet: true })
@@ -268,6 +300,7 @@ defineExpose({ refresh })
           <button type="button" :class="{ active: mode === 'relation' }" :aria-pressed="mode === 'relation'" :disabled="busy" @click="switchMode('relation')"><i>层</i><span><b>层级图</b><small>查看上下级关系</small></span></button>
         </div>
         <button v-if="mode === 'list' && allowed(null, 'extendAllExpiry')" type="button" class="am-manage" :disabled="busy" @click="openAction('extendAllExpiry')">延长全部会员有效期</button>
+        <button v-if="mode === 'list' && allowed(null, 'create')" type="button" class="am-manage am-add-member" :disabled="busy" @click="openCreate">+ 添加会员</button>
         <form class="am-search" @submit.prevent="search"><input v-model.trim="keyword" aria-label="搜索会员账号或姓名" :placeholder="mode === 'relation' ? '搜索层级内的账号或姓名' : '搜索会员账号或姓名'" maxlength="120" :disabled="busy" /><button type="submit" :disabled="loading || busy">{{ loading ? '搜索中…' : '搜索' }}</button></form>
       </div>
     </header>
@@ -332,8 +365,20 @@ defineExpose({ refresh })
       <form ref="modalElement" class="am-modal" role="dialog" aria-modal="true" aria-labelledby="am-modal-title" :aria-busy="saving" tabindex="-1" @submit.prevent="submit">
         <header><div><small>{{ isExpiry ? 'MEMBERSHIP EXPIRY' : isWalletAction ? 'ACCOUNT WALLET' : modal.action === 'membership' ? 'MEMBERSHIP PLAN' : modal.action === 'password' ? 'RESET PASSWORD' : 'MEMBER CONTROL' }}</small><h3 id="am-modal-title">{{ title }}</h3></div><button type="button" aria-label="关闭操作弹窗" :disabled="busy" @click="closeAction">×</button></header>
         <p v-if="modal.action === 'extendAllExpiry'">将为 <b>{{ scopeLabel }}</b> 延期，包括试用、已到期和停用登录的会员。当前搜索和筛选条件不限制操作范围。</p>
-        <p v-else>会员 <b>{{ modal.member.account }}</b><template v-if="isExpiry">，当前到期时间 {{ date(modal.member.expiresAt) }}</template>。</p>
-        <template v-if="modal.action === 'displayName'"><label><span>会员姓名</span><input v-model.trim="modal.draft.displayName" aria-label="会员姓名" :disabled="!editable" maxlength="64" autocomplete="off" required placeholder="请输入会员姓名" /></label><div class="am-form-note"><b>仅修改展示姓名</b><span>会员登录邮箱、上下级关系和已有业务数据均不会改变。</span></div></template>
+        <p v-else-if="modal.member">会员 <b>{{ modal.member.account }}</b><template v-if="isExpiry">，当前到期时间 {{ date(modal.member.expiresAt) }}</template>。</p>
+        <template v-if="modal.action === 'create'">
+          <label><span>登录账号</span><input v-model.trim="modal.draft.account" aria-label="登录账号" :disabled="!editable" maxlength="128" autocomplete="off" required placeholder="例如 member01@example.com" /></label>
+          <label><span>会员姓名</span><input v-model.trim="modal.draft.displayName" aria-label="会员姓名" :disabled="!editable" maxlength="64" autocomplete="off" required placeholder="1至64字" /></label>
+          <div class="password-grid"><label><span>登录密码</span><input v-model="modal.draft.newPassword" aria-label="登录密码" type="password" :disabled="!editable" autocomplete="new-password" minlength="6" maxlength="72" required placeholder="至少6个字符" /></label><label><span>确认密码</span><input v-model="modal.draft.confirmPassword" aria-label="确认密码" type="password" :disabled="!editable" autocomplete="new-password" minlength="6" maxlength="72" required /></label></div>
+          <p v-if="createPlanLoading" role="status">正在读取套餐目录…</p>
+          <p v-else-if="createPlanError" class="am-form-error" role="alert">{{ createPlanError }} <button type="button" :disabled="!editable" @click="loadCreatePlans">重试</button></p>
+          <label v-else><span>正式套餐</span><select v-model="modal.draft.planCode" aria-label="正式套餐" :disabled="!editable || !createPlans.length" required><option v-for="p in createPlans" :key="p.planCode" :value="p.planCode">{{ p.planName }} · {{ p.durationDays }} 天</option></select></label>
+          <label><span>返利比例（%）</span><input v-model="modal.draft.rewardRate" aria-label="返利比例" inputmode="decimal" :disabled="!editable" maxlength="8" placeholder="0至100，最多两位小数" /></label>
+          <label><span>上级会员（可选）</span><select v-model="modal.draft.parentAccountId" aria-label="上级会员" :disabled="!editable"><option value="">平台主账号</option><option v-for="m in members.filter(row => row.accountStatus === 'ENABLED')" :key="m.userId" :value="m.userId">{{ m.account }} · {{ m.displayName }}</option></select></label>
+          <label><span>创建原因（可选）</span><textarea v-model.trim="modal.draft.reason" aria-label="创建原因" :disabled="!editable" maxlength="200" placeholder="最多200字"></textarea></label>
+          <p>直接开通所选套餐，不扣钱包余额。新会员首次登录使用公共入口口令，再输入此处设置的账号和密码。</p>
+        </template>
+        <template v-else-if="modal.action === 'displayName'"><label><span>会员姓名</span><input v-model.trim="modal.draft.displayName" aria-label="会员姓名" :disabled="!editable" maxlength="64" autocomplete="off" required placeholder="请输入会员姓名" /></label><div class="am-form-note"><b>仅修改展示姓名</b><span>会员登录邮箱、上下级关系和已有业务数据均不会改变。</span></div></template>
         <template v-else-if="modal.action === 'status'"><label><span>请输入{{ modal.draft.status === 'DISABLED' ? '停用' : '启用' }}原因</span><textarea v-model.trim="modal.draft.reason" aria-label="操作原因" :disabled="!editable" maxlength="200" required placeholder="请填写本次操作原因"></textarea></label><div class="am-form-note" :class="{ danger: modal.draft.status === 'DISABLED' }"><b>确认{{ modal.draft.status === 'DISABLED' ? '停用' : '启用' }}该会员？</b><span>{{ modal.draft.status === 'DISABLED' ? '停用后全部设备立即下线，之后无法再次登录。' : '恢复后会员需要重新登录，原会话不会恢复。' }}</span></div></template>
         <template v-else-if="modal.action === 'entryCode'">
           <label v-if="modal.member.entryCodeConfigured"><span>入口方式</span><select v-model="modal.draft.restoreShared" :disabled="!editable"><option :value="false">更换独立口令</option><option :value="true">恢复公共口令</option></select></label>
@@ -351,7 +396,7 @@ defineExpose({ refresh })
         <div v-else-if="modal.action === 'unlock'" class="am-form-note"><b>确认解除 {{ modal.member.account }} 的登录锁定？</b><span>只清除此会员可定位的失败记录；共享入口和 IP 限制仍按原期限生效。</span></div>
         <p v-if="modal.error" class="am-form-error" role="alert">{{ modal.error }}</p>
         <button v-if="modal.conflict" type="button" class="am-conflict-refresh" :disabled="loading" @click="refreshDraft">{{ loading ? '正在刷新…' : '刷新会员版本并保留表单' }}</button>
-        <footer><button type="button" :disabled="busy" @click="closeAction">取消</button><button type="submit" class="am-primary" :disabled="saving || modal.conflict || !allowed(modal.member, modal.action) || (modal.action === 'membership' && (planLoading || !!planError || !membershipPlans.length))">{{ saving ? '正在提交…' : modal.uncertain ? '重试本次操作' : confirmText }}</button></footer>
+        <footer><button type="button" :disabled="busy" @click="closeAction">取消</button><button type="submit" class="am-primary" :disabled="saving || modal.conflict || !allowed(modal.member, modal.action) || (modal.action === 'membership' && (planLoading || !!planError || !membershipPlans.length)) || (modal.action === 'create' && (createPlanLoading || !!createPlanError || !createPlans.length))">{{ saving ? '正在提交…' : modal.uncertain ? '重试本次操作' : confirmText }}</button></footer>
       </form>
     </div>
   </Teleport>
@@ -367,6 +412,8 @@ defineExpose({ refresh })
 @media(max-width:1280px){.am-heading{align-items:flex-start}.am-head-actions{flex-wrap:wrap;justify-content:flex-end}.am-search input{width:200px}}
 @media(max-width:900px){.am-heading{flex-direction:column;gap:12px}.am-head-actions{justify-content:flex-start;width:100%}.am-search{flex:1}.am-search input{flex:1;width:auto}}
 @media(max-width:760px){.am-heading{padding:18px}.am-head-actions{align-items:stretch}.am-search{flex-basis:100%}.am-drawer{padding:0 18px 30px}.am-filters{padding:12px}.am-account{gap:7px}}
+.am-add-member{color:#0f8a5f;background:#eafaf2;border-color:#9bdcbf}
+.am-modal .password-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media(max-width:480px){.am-panel{border-radius:13px}.am-heading{padding:16px}.am-head-actions{flex-direction:column}.am-mode-switch{align-self:flex-start}.am-head-actions>.am-manage{align-self:flex-start}.am-control-stats{grid-template-columns:1fr}.am-control-zone article{align-items:flex-start}.am-modal-mask{align-items:end;padding:0}.am-modal{border-radius:16px 16px 0 0;width:100%;max-height:calc(100dvh - 20px);padding:22px}.am-member-identity{flex-wrap:wrap}.am-member-identity>div{min-width:160px}}
 @media(max-width:480px){.am-mode-switch{align-self:stretch}.am-mode-switch button{flex:1;justify-content:center}.am-head-actions>.am-manage{align-self:stretch;width:100%}}
 </style>

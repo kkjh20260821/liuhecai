@@ -1,8 +1,10 @@
 import {test,expect} from '@playwright/test'
 import path from 'node:path'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
 const base='/api/admin/lottery/opening-times/',form=page=>page.locator('.admin-opening-times'),modal=page=>page.getByRole('dialog',{name:'确认统一澳门开盘时间',exact:true})
 async function data(r,status=200){expect(r.status(),await r.text()).toBe(status);return (await r.json()).data}
-async function login(page,org=false){await data(await page.request.post('/api/admin/auth/login',{data:{username:org?'opening_org':'admin@example.test',password:org?'ChangeOrg_12345':'ChangeAdmin_12345'}}));await page.goto('/dfh-control-75d3957c717019e8');await page.getByRole('button',{name:'开奖管理',exact:true}).click();await expect(form(page).getByLabel('统一每日开盘时间')).toBeEnabled()}
+async function login(page,org=false){await data(await page.request.post('/api/admin/auth/login',{data:{username:org?'opening_org':'admin@example.test',password:org?'ChangeOrg_12345':'ChangeAdmin_12345'}}));await page.goto(ADMIN_ENTRY);await page.getByRole('button',{name:'开奖管理',exact:true}).click();await expect(form(page).getByLabel('统一每日开盘时间')).toBeEnabled()}
 async function prepare(page,time){await form(page).getByLabel('统一每日开盘时间').fill(time);await form(page).getByRole('button',{name:'预览影响范围',exact:true}).click();await expect(modal(page)).toBeVisible()}
 
 test('organization preview confirmation updates actual descendants and preserves independent Hong Kong override',async({page})=>{
