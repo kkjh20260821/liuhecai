@@ -23,7 +23,7 @@ const variantHint = (code, variant) => variant !== 'B' ? '' : code.includes('WEI
 async function load() {
   const own=++generation; loading.value=true; ready.value=false; templateBusy.value=false; saving.value=false; deleting.value=false; clearTemplateOpen.value=false; deleteOpen.value=false; error.value='';notice.value=''
   Object.assign(profile,{name:'',accountType:'NORMAL',shareRate:'',wechatName:'',wechatId:'',remark:'',rebateEnabled:true,recordSelfMessage:true})
-  configs.value=configRows(); rules.value=[{enabled:false,sourceText:'各',replacementText:'各数',localExclusions:'数,肖,号,组',wholeSkipTerms:''}]
+  configs.value=configRows(); rules.value=[{enabled:false,sourceText:'各',replacementText:'各数',localExclusions:'数,肖,号,组,尾',wholeSkipTerms:''}]
   expectedUpdatedAt.value=''
   try {
     const path=isManager.value?'/api/salespersons/manager-replenishment/current':editing.value?`/api/salespersons/${encodeURIComponent(route.query.edit)}`:'/api/salespersons/template/current'
@@ -102,7 +102,7 @@ onUnmounted(()=>{disposed=true;generation++})
           </div>
           <label v-if="!isManager" class="field-label remark-field"><span>备注信息（可选）</span><textarea v-model="profile.remark" maxlength="500" placeholder="输入关于此业务员的备注信息..."></textarea><small>可填写该业务员的相关备注信息，如联系方式、工作安排等。</small></label>
           <section v-if="!isManager" class="preprocess-section">
-            <header><div><h4>预处理规则（可选）</h4><p>先按原文替换；局部排除只保护当前词，整条跳过只跳过当前规则；多个词用逗号分隔。</p></div><button class="button button-light" type="button" :disabled="rules.length>=50" @click="addRule">添加规则</button></header>
+            <header><div><h4>预处理规则（可选）</h4><p>按顺序替换。局部排除保护原文词紧接指定后缀的那一处；整条跳过只跳过本规则。多个词用中文或英文逗号分隔。</p></div><button class="button button-light" type="button" :disabled="rules.length>=50" @click="addRule">添加规则</button></header>
             <div class="rule-scroll"><div class="rule-table"><div class="rule-column-headings"><span>启用</span><span>原文</span><span>替换为</span><span>局部排除</span><span>整条跳过</span><span></span></div>
               <article v-for="(rule,index) in rules" :key="index" class="preprocess-rule">
                 <input v-model="rule.enabled" type="checkbox" :aria-label="`启用规则 ${index+1}`" />
@@ -111,7 +111,7 @@ onUnmounted(()=>{disposed=true;generation++})
                 <button class="text-button danger-text" type="button" :aria-label="`删除规则 ${index+1}`" @click="rules.splice(index,1)">×</button>
               </article>
             </div></div>
-            <small class="rule-boundary">简单替换可用于快捷统计，含排除条件的规则暂不可用于解析。</small>
+            <small class="rule-boundary">例如“各 → 各数”，局部排除填“数,肖,号,组,尾”，只改“各10”，保留“各数10”“各肖10”等写法。整条跳过按整条原始消息匹配，不影响其他规则。</small>
           </section>
           <section class="play-settings">
             <header class="play-settings-heading"><h4>玩法设置（允许 / 赔率 / 返水）</h4><label v-if="!isManager" class="switch-label"><input :checked="!profile.rebateEnabled" type="checkbox" @change="profile.rebateEnabled=!$event.target.checked" />一键关闭返水 <small>{{ profile.rebateEnabled?'已开启':'已关闭' }}</small></label></header>

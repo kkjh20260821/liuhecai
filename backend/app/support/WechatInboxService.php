@@ -232,7 +232,7 @@ final class WechatInboxService
             || ($hasLottery && ($all || !in_array($lotteryCode,[null,'MACAU','HONGKONG','MIXED'],true)))) {
             throw new \InvalidArgumentException('监听设置或群彩种无效');
         }
-        $this->store->update(function(array $state) use ($wx,$person,$mode,$auto,$hasLottery,$lotteryCode,$hasPlay,$play,$input) {
+        $this->store->update(function(array $state) use ($wx,$all,$person,$mode,$auto,$hasLottery,$lotteryCode,$hasPlay,$play,$input) {
             self::authorize($state);
             if ($auto || $hasPlay) MembershipEntitlements::assertSnapshotFeature($state,'AUTO_PROCESS');
             $found=false;

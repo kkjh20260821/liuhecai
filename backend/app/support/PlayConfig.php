@@ -87,6 +87,19 @@ final class PlayConfig
         return $person;
     }
 
+    /** The editor persists a comma-separated string; never interpret terms as patterns. */
+    public static function exclusionTerms(string $value): array
+    {
+        $words=preg_split('/[,，]/u',$value);
+        if ($words===false) throw new InvalidArgumentException('排除词编码无效');
+        $terms=[];
+        foreach ($words as $word) {
+            $word=preg_replace('/^\s+|\s+$/u','',$word);
+            if ($word!=='') $terms[]=$word;
+        }
+        return array_values(array_unique($terms));
+    }
+
     public static function rules(mixed $rules): array
     {
         if(!is_array($rules)||count($rules)>50)throw new InvalidArgumentException('预处理规则最多 50 条');
@@ -98,7 +111,10 @@ final class PlayConfig
                 if(!is_string($rule[$key]??''))throw new InvalidArgumentException('规则字段必须是文本');
                 $r[$key]=trim($rule[$key]??'');if(mb_strlen($r[$key])>$max)throw new InvalidArgumentException('规则字段过长');
             }
-            if($r['enabled']&&(!$r['sourceText']||!$r['replacementText']))throw new InvalidArgumentException('启用规则须填写查找与替换内容');
+            if($r['enabled']&&($r['sourceText']===''||$r['replacementText']===''))throw new InvalidArgumentException('启用规则须填写查找与替换内容');
+            foreach(['localExclusions'=>'局部排除','wholeSkipTerms'=>'整条跳过'] as $field=>$label){
+                if($r['enabled']&&$r[$field]!==''&&!self::exclusionTerms($r[$field]))throw new InvalidArgumentException($label.'请填写有效词语或清空');
+            }
             if($r['sourceText']!==''&&$r['sourceText']===$r['replacementText'])throw new InvalidArgumentException('查找和替换内容不能相同');
             if($r['localExclusions']!==''&&$r['wholeSkipTerms']!=='')throw new InvalidArgumentException('局部排除与整条跳过不能同时填写');
             $out[]=$r;

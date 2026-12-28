@@ -5,7 +5,7 @@ namespace app\support;
 final class ParserRuleRuntime
 {
     // Bumped when the executable literal-rule subset changes so queued previews cannot cross engines.
-    public const VERSION='literal-mapped-runtime-20261228-v25';
+    public const VERSION='literal-mapped-runtime-20261228-v26';
     private const SCOPES=['EACH_NUMBER'=>'每个号码','EACH_TAIL'=>'各尾','EACH_ZODIAC'=>'各肖','EACH_COMBINATION'=>'每组'];
     public static function diagnostics(array $snapshot,?float $activeAt=null): array
     {
@@ -180,11 +180,33 @@ final class ParserRuleRuntime
             if($rule['category']==='REJECT_WORD')$rejected=array_merge($rejected,$matched);else $review=array_merge($review,$matched);
         }
         $document->replace(["\r\n","\r"],"\n",['type'=>'LINE_ENDING']);
+        // Whole-message guards use the original input, even if an earlier rule removed the guard word.
+        $original=$document->text();
         foreach($person['rules']??[] as $index=>$rule){
             if(!($rule['enabled']??false))continue;
-            if(!empty($rule['localExclusions'])||!empty($rule['wholeSkipTerms']))throw new QuickParseException('此业务员的排除预处理规则尚未验证，请调整规则后重试');
-            if(!is_string($rule['sourceText']??null)||$rule['sourceText']===''||!is_string($rule['replacementText']??null))throw new QuickParseException('业务员预处理规则格式无效');
-            $hits=array_merge($hits,$document->replace([$rule['sourceText']],$rule['replacementText'],['type'=>'PERSON_REPLACEMENT','ruleId'=>'person-'.$index,'category'=>'PERSON_PREPROCESS']));
+            try {
+                [$rule]=PlayConfig::rules([$rule]);
+            } catch (\InvalidArgumentException $e) {
+                throw new QuickParseException('业务员预处理规则第 '.($index+1).' 条：'.$e->getMessage(),'PERSON_RULE_INVALID',422);
+            }
+            foreach(PlayConfig::exclusionTerms($rule['wholeSkipTerms']) as $term){
+                if(str_contains($original,$term))continue 2;
+            }
+            $source=$rule['sourceText'];
+            $excluded=PlayConfig::exclusionTerms($rule['localExclusions']);
+            // Accept either a suffix (数) or the protected phrase (各数). Match at this occurrence only.
+            $protected=[];
+            foreach($excluded as $term){
+                $protected[]=str_starts_with($term,$source)?$term:$source.$term;
+            }
+            $predicate=$protected?static function(string $text,int $byte)use($protected):bool{
+                foreach($protected as $phrase){
+                    if(substr_compare($text,$phrase,$byte,strlen($phrase))===0)return false;
+                }
+                return true;
+            }:null;
+            $tag=['type'=>'PERSON_REPLACEMENT','ruleId'=>'person-'.$index,'category'=>'PERSON_PREPROCESS'];
+            $hits=array_merge($hits,$document->replace([$source],$rule['replacementText'],$tag,$predicate));
         }
         foreach($rules as $rule){
             $category=$rule['category'];if($category==='REJECT_WORD')continue;

@@ -36,6 +36,39 @@ test('new salesperson form persists all 41 variants and fixed direct scope', asy
   expect(tema[0].allowed).toBe(false)
 })
 
+test('salesperson exclusions persist and apply to quick previews', async ({ page }) => {
+  await login(page)
+  const name = `排除验证${Date.now()}`
+  await page.getByLabel('姓名 *').fill(name)
+  await page.getByLabel('特码允许',{exact:true}).check()
+  await page.getByLabel('平码允许',{exact:true}).check()
+  await page.getByLabel('特码赔率A',{exact:true}).fill('47')
+  await page.getByLabel('平码赔率A',{exact:true}).fill('7')
+  await page.getByLabel('启用规则 1',{exact:true}).check()
+  await expect(page.getByLabel('规则 1 局部排除')).toHaveValue('数,肖,号,组,尾')
+  await expect(page.getByLabel('规则 1 整条跳过')).toBeDisabled()
+  await page.getByRole('button',{name:'添加规则',exact:true}).click()
+  await page.getByLabel('规则 2 原文').fill('特码')
+  await page.getByLabel('规则 2 替换为').fill('平码')
+  await page.getByLabel('规则 2 整条跳过').fill('各数，澳门')
+  await page.getByRole('button',{name:'创建业务员'}).click()
+  await expect(page).toHaveURL('/sales')
+  const people = (await (await page.request.get('/api/salespersons')).json()).data
+  const salespersonId = String(people.find(p=>p.name===name).id)
+  await page.goto(`/sales/add?edit=${encodeURIComponent(salespersonId)}`)
+  await expect(page.getByLabel('启用规则 1',{exact:true})).toBeChecked()
+  await expect(page.getByLabel('规则 2 整条跳过')).toHaveValue('各数，澳门')
+  for(const [rawText,playCode,effectiveNormalizedText] of [
+    ['特码 01各10 02各数20','TE_MA','特码 01各数10 02各数20'],
+    ['特码 01各10','PING_MA','平码 01各数10']
+  ]){
+    const response=await page.request.post('/api/bets/quick/preview',{data:{salespersonId,rawText,fallbackLotteryCode:'MACAU'}})
+    const body=await response.json()
+    expect(response.status(),JSON.stringify(body)).toBe(200)
+    expect(body.data).toMatchObject({playCode,effectiveNormalizedText})
+  }
+})
+
 test('mobile form keeps tables locally scrollable without page overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await login(page, '/sales/add?mobile=1')
