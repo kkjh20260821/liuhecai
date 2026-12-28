@@ -132,18 +132,15 @@ function bridgeCommand({ env, resourcesPath, userDataPath, log = () => {} }) {
   }
 
   const script = resolveScript(env, resourceRoots, resourcesPath)
+  // Developer escape hatch only: DFH_WECHAT_DECRYPT_SCRIPT / DFH_WECHAT_DECRYPT_PYTHON
+  // forces the Python script path regardless of packaged exe presence.
   if (scriptForced && python !== 'python') {
     if (!fs.existsSync(script)) throw safeError('DECRYPT_BRIDGE_MISSING', `未找到解密桥组件（${script}）`)
     return { cmd: python, args: [script, '--port', '0'], scriptDir: path.dirname(script) }
   }
-  // Nuitka onefile can stall on handshake under Windows Defender. Prefer a
-  // local Python interpreter with pycryptodome when the script is available.
-  // Try 'python3' as well when the default 'python' command is absent.
-  const availPython = python === 'python' && !pythonAvailable('python') && pythonAvailable('python3') ? 'python3' : python
-  if (fs.existsSync(script) && pythonAvailable(availPython)) {
-    const runtimeScript = copyRuntimeFile(script, path.join(userDataPath, 'wechat-decrypt-runtime', 'bridge_server.py'))
-    return { cmd: availPython, args: [runtimeScript, '--port', '0'], scriptDir: path.dirname(runtimeScript) }
-  }
+  // Normal path first: the packaged exe. Target machines have no Python, so
+  // auto-preferring a local interpreter only works on dev boxes and produces
+  // different behavior per machine. Python stays a last-resort fallback below.
   try {
     const runtimeExe = resolvePackagedExe({ env, resourcesPath, userDataPath, resourceRoots })
     if (runtimeExe) return { cmd: runtimeExe, args: ['--port', '0'] }
@@ -164,18 +161,17 @@ function bridgeCommand({ env, resourcesPath, userDataPath, log = () => {} }) {
     return { cmd: runtimeExe, args: ['--port', '0'] }
   }
   log(`[bridge] 在所有候选路径都没找到 exe`)
-  if (!fs.existsSync(script)) {
-    throw safeError('DECRYPT_BRIDGE_MISSING',
-      `未找到解密桥组件。已搜索：${exeCandidates.join('；')}${script ? `；脚本：${script}` : ''}。请重新安装客户端（发行包缺少 bridge_server.exe）`)
+  // Last resort for dev machines: local Python + bundled script. Production
+  // installs always bundle the exe and never reach this branch.
+  if (fs.existsSync(script)) {
+    const availPython = python === 'python' && !pythonAvailable('python') && pythonAvailable('python3') ? 'python3' : python
+    if (pythonAvailable(availPython)) {
+      const runtimeScript = copyRuntimeFile(script, path.join(userDataPath, 'wechat-decrypt-runtime', 'bridge_server.py'))
+      return { cmd: availPython, args: [runtimeScript, '--port', '0'], scriptDir: path.dirname(runtimeScript) }
+    }
   }
-  // Extract the script from the asar archive (or plain filesystem) to a real path
-  // before spawning Python. Python cannot open files inside an asar archive because
-  // asar is only transparent to Electron's patched fs, not to the OS or Python.
-  const runtimeScript = copyRuntimeFile(script, path.join(userDataPath, 'wechat-decrypt-runtime', 'bridge_server.py'))
-  // Never hand an unreachable interpreter to spawn(): 'python' missing from PATH
-  // would surface as ENOENT deep in the child process instead of this clear error.
-  const launchPython = resolveAvailablePython(python)
-  return { cmd: launchPython, args: [runtimeScript, '--port', '0'], scriptDir: path.dirname(runtimeScript) }
+  throw safeError('DECRYPT_BRIDGE_MISSING',
+    `未找到解密桥组件。已搜索：${exeCandidates.join('；')}${script ? `；脚本：${script}` : ''}。请重新安装客户端（发行包缺少 bridge_server.exe）`)
 }
 
 /** Parse one SSE frame block into {id,event,data}. */

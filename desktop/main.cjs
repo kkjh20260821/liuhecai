@@ -57,11 +57,18 @@ const setupFile = path.join(__dirname, 'pages/setup.html')
 const setupUrl = pathToFileURL(setupFile).href
 let mainWindow = null
 let settingsWindow = null
-let settings = { serverUrl: '' }
+let settings = { serverUrl: '', wechatDataDir: '' }
 let businessSession = null
 let manager = null
 let tray = null
 let quitting = false
+
+// DecryptSource must never inherit the dev machine's Python-first behavior;
+// its env carries the user-configured custom WeChat data directory when set.
+function decryptSourceEnv(extra = {}) {
+  const dir = String(extra.dataDir ?? settings.wechatDataDir ?? '').trim()
+  return { ...process.env, ...(dir ? { DFH_WECHAT_DATA_DIR: dir } : {}) }
+}
 
 function isSetup(event) { return !!settingsWindow && event.sender === settingsWindow.webContents && event.senderFrame?.url === setupUrl }
 function isMain(event) { return !!mainWindow && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame && new URL(event.senderFrame?.url || 'about:blank').origin === settings.serverUrl }
@@ -171,7 +178,7 @@ function getWxAutoService() {
   if (wechatChannel==='sqlite') return new PlainSource(process.env.DFH_WECHAT_DB,process.env.DFH_WECHAT_ACCOUNT)
   if (wechatChannel==='callback') return new CallbackSource(Number(process.env.DFH_WECHAT_PORT),process.env.DFH_WECHAT_CALLBACK_KEY,process.env.DFH_WECHAT_ACCOUNT)
   if (wechatChannel==='hook') return new HookSource({ env: process.env, resourcesPath: process.resourcesPath, userDataPath: app.getPath('userData'), log: message => console.log(message) })
-  if (wechatChannel==='decrypt') return new DecryptSource({ env: process.env, resourcesPath: process.resourcesPath, userDataPath: app.getPath('userData'), log: message => console.log(message) })
+  if (wechatChannel==='decrypt') return new DecryptSource({ env: decryptSourceEnv(), resourcesPath: process.resourcesPath, userDataPath: app.getPath('userData'), log: message => console.log(message) })
   return useCarProtocol
     ? new WxAutoService({ appPath: app.getAppPath(),
       resourcesPath: process.env.DFH_WXAUTO_RESOURCES_DIR || (app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '..', 'analysis/3.0.76-wechat/app/resources')),
@@ -206,7 +213,7 @@ ipcMain.handle('desktop:info', event => {
   if (!isMain(event) && !isSetup(event)) throw new Error('无效页面')
   return { version: app.getVersion(), platform: process.platform, serverUrl: settings.serverUrl,
     wechatCollectionAvailable: Boolean(wechatChannel), wechatQrAdapterAvailable: ['ipad','car'].includes(wechatChannel),
-    wechatCollectionChannel: wechatChannel, wechatLicenseRequired: useCarProtocol }})
+    wechatCollectionChannel: wechatChannel, wechatLicenseRequired: useCarProtocol, wechatDataDir: settings.wechatDataDir }})
 ipcMain.handle('desktop:settings:open', event => {
   if (!isMain(event)) throw new Error('无效页面')
   showSettings()
@@ -230,6 +237,12 @@ for (const action of ['status','start','stop','pause','resume']) {
         if(!/^[0-9a-f]{64}$/.test(injected)) throw Error('数据库密钥必须是 64 位十六进制字符')
         source.env={...source.env, DFH_WECHAT_DECRYPT_KEY: injected}
       }
+      // If the user provided a one-shot custom data directory via the UI, merge it
+      // into the source env for this run (overrides the persisted wechatDataDir).
+      const injectedDir=typeof payload?.dataDir==='string'?payload.dataDir.trim():''
+      if(wechatChannel==='decrypt' && source && injectedDir) {
+        source.env={...source.env, DFH_WECHAT_DATA_DIR: injectedDir}
+      }
       const current=new WechatManager({channel:wechatChannel,configurationError,source,origin:settings.serverUrl,
         boundOrigin:process.env.DFH_WECHAT_BUSINESS_ORIGIN,boundAccount:process.env.DFH_WECHAT_BUSINESS_ACCOUNT,
         userDataPath:app.getPath('userData'),key:collectionKey,
@@ -242,6 +255,14 @@ for (const action of ['status','start','stop','pause','resume']) {
     return wechatStatus()
   })
 }
+
+// Persist a user-entered WeChat data directory so it survives restarts.
+ipcMain.handle('desktop:wechat:saveDir', async (event, dir) => {
+  if(!isMain(event)) throw Error('无效页面')
+  const trimmed = typeof dir === 'string' ? dir.trim() : ''
+  settings = await writeSettings(app.getPath('userData'), settings.serverUrl, trimmed)
+  return { ok: true, wechatDataDir: settings.wechatDataDir }
+})
 
 ipcMain.handle('desktop:settings:get', event => {
   if (!isSetup(event)) throw new Error('无效页面')
@@ -259,7 +280,7 @@ ipcMain.handle('desktop:settings:connect', async (event, value) => {
     if (health?.data?.status !== 'ok' || health?.data?.service !== 'dafuhao-rebuild-api') {
       throw new Error('该地址不是当前项目的业务服务器，请核对 /health 响应')
     }
-    settings = await writeSettings(app.getPath('userData'), serverUrl)
+    settings = await writeSettings(app.getPath('userData'), serverUrl, settings.wechatDataDir)
     await openBusinessWindow()
     return { ok: true }
   } catch (error) {

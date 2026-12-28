@@ -89,13 +89,14 @@ test('bridgeCommand prefers a hash-verified packaged exe and rejects tampering',
   fs.writeFileSync(exe, 'tampered')
   assert.throws(() => bridgeCommand({ env: {}, resourcesPath: dir, userDataPath: dir }),
     error => error.code === 'DECRYPT_BRIDGE_INTEGRITY')
-  // A malformed manifest falls through to the script branch.
+  // A malformed manifest is not fatal: the previously hash-verified runtime copy
+  // in userData keeps working (reinstall/upgrade resilience path).
   fs.writeFileSync(path.join(pkgDir, 'bridge-manifest.json'), '{oops')
-  assert.throws(() => bridgeCommand({ env: {}, resourcesPath: dir, userDataPath: dir }),
-    error => error.code === 'DECRYPT_BRIDGE_MISSING')
+  const reused = bridgeCommand({ env: {}, resourcesPath: dir, userDataPath: dir })
+  assert.equal(reused.cmd, path.join(dir, 'wechat-decrypt-runtime', 'bridge_server.exe'))
 })
 
-test('bridgeCommand prefers a local Python script over the packaged onefile exe', t => {
+test('bridgeCommand prefers the packaged exe even when a local Python script exists', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dfh-bridge-py-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const scriptDir = path.join(dir, 'wechat-decrypt-bridge')
@@ -109,9 +110,10 @@ test('bridgeCommand prefers a local Python script over the packaged onefile exe'
   const hash = crypto.createHash('sha256').update(fs.readFileSync(exe)).digest('hex')
   fs.writeFileSync(path.join(pkgDir, 'bridge-manifest.json'), JSON.stringify({ sha256: { 'bridge_server.exe': hash } }))
   const resolved = bridgeCommand({ env: {}, resourcesPath: dir, userDataPath: dir })
-  assert.equal(resolved.args[0], path.join(dir, 'wechat-decrypt-runtime', 'bridge_server.py'))
-  assert.equal(resolved.args[1], '--port')
-  assert.equal(fs.readFileSync(resolved.args[0], 'utf8'), 'print("ok")')
+  // Target machines have no Python, so the packaged exe must win over a local script.
+  assert.equal(resolved.cmd, path.join(dir, 'wechat-decrypt-runtime', 'bridge_server.exe'))
+  assert.deepEqual(resolved.args, ['--port', '0'])
+  assert.equal(fs.readFileSync(resolved.cmd, 'utf8'), 'MZ onefile')
 })
 
 test('bridgeCommand finds packaged bridge under nested resources root', t => {

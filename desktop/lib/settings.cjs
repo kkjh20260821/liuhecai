@@ -18,15 +18,15 @@ function normalizeServerUrl(value) {
 async function readSettings(directory, defaultUrl = '') {
   try {
     const stored = JSON.parse(await fs.readFile(path.join(directory, 'desktop-settings.json'), 'utf8'))
-    return { serverUrl: normalizeServerUrl(stored.serverUrl) }
+    return { serverUrl: normalizeServerUrl(stored.serverUrl), wechatDataDir: typeof stored.wechatDataDir === 'string' ? stored.wechatDataDir.trim() : '' }
   } catch (error) {
-    if (error.code !== 'ENOENT') return { serverUrl: '', error: '服务器设置读取失败，请重新填写' }
-    return { serverUrl: defaultUrl ? normalizeServerUrl(defaultUrl) : '' }
+    if (error.code !== 'ENOENT') return { serverUrl: '', wechatDataDir: '', error: '服务器设置读取失败，请重新填写' }
+    return { serverUrl: defaultUrl ? normalizeServerUrl(defaultUrl) : '', wechatDataDir: '' }
   }
 }
 
-async function writeSettings(directory, serverUrl) {
-  const settings = { serverUrl: normalizeServerUrl(serverUrl) }
+async function writeSettings(directory, serverUrl, wechatDataDir = '') {
+  const settings = { serverUrl: normalizeServerUrl(serverUrl), wechatDataDir: typeof wechatDataDir === 'string' ? wechatDataDir.trim() : '' }
   await fs.mkdir(directory, { recursive: true })
   const target = path.join(directory, 'desktop-settings.json')
   const temp = `${target}.${process.pid}.tmp`

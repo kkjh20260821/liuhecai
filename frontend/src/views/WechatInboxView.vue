@@ -38,6 +38,9 @@ const visibleGroups = computed(() => groups.value.filter(g =>
   (!filter.value || filter.value===g.matchStatus)))
 const raw = ref('')
 const decryptKey = ref('')
+const decryptDataDir = ref('')
+const dataDirSaving = ref(false)
+const dataDirMessage = ref('')
 const lotteryCode = ref(market.lotteryCode === 'HONGKONG' ? 'HONGKONG' : 'MACAU')
 const fallbackPlayCode = ref('')
 const selectedWatch = computed(() => groups.value.find(g => g.group_id === selected.value?.group_id && g.salespersonId === selected.value?.salespersonId))
@@ -50,17 +53,36 @@ const running = computed(() => !['idle','error'].includes(phase.value))
 const status = computed(() => ({idle:'未连接',starting:'正在启动监听组件并扫描密钥',waiting:'等待手机确认',connecting:'正在确认身份',ready:'已连接，等待开启监听',syncing:'正在采集',paused:'已暂停',retrying:'等待重连',error:'连接失败'})[phase.value])
 function startCollect() {
   const key = decryptKey.value.trim().toLowerCase()
-  return wechatFlow.start(key ? { key } : undefined)
+  const dataDir = decryptDataDir.value.trim()
+  const payload = {}
+  if (key) payload.key = key
+  if (dataDir) payload.dataDir = dataDir
+  return wechatFlow.start(Object.keys(payload).length ? payload : undefined)
 }
+async function saveDataDir() {
+  const dir = decryptDataDir.value.trim()
+  if (!window.dafuhaoClient?.wechat?.saveDir) return
+  dataDirSaving.value = true
+  dataDirMessage.value = ''
+  try {
+    await window.dafuhaoClient.wechat.saveDir(dir)
+    dataDirMessage.value = dir ? '已保存，重启采集后生效' : '已清除'
+  } catch (err) {
+    dataDirMessage.value = '保存失败：' + err.message
+  } finally {
+    dataDirSaving.value = false
+  }
+}
+let requests = new AbortController()
+let silentRequests = new AbortController()
+let poll
+let refreshPending = false
+
 const diagnosticText = computed(() => {
   const value = wechatSync.value.diagnostics
   if (!value) return ''
   try { return JSON.stringify(value, null, 2) } catch { return String(value) }
 })
-let requests = new AbortController()
-let silentRequests = new AbortController()
-let poll
-let refreshPending = false
 
 const personName = id => people.value.find(person => person.id === id)?.name || id
 function formatTime(seconds) {
@@ -315,7 +337,11 @@ watch(() => identity.account?.id, account => {
   selectRow(null)
   if (account) { void reload(); void wechatFlow.refresh() }
 })
-onMounted(() => { void reload(); void wechatFlow.refresh() })
+onMounted(() => {
+  void reload(); void wechatFlow.refresh()
+  // Restore the persisted custom WeChat data directory (decrypt channel only).
+  try { window.dafuhaoClient?.getInfo?.().then(info => { if (typeof info?.wechatDataDir === 'string') decryptDataDir.value = info.wechatDataDir }).catch(() => {}) } catch { /* non-desktop browsers have no client bridge */ }
+})
 const statsTimer = setInterval(() => { if (!busy.value && !document.hidden) void refreshReceipts() },5000)
 onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); silentRequests.abort(); stopPoll() })
 </script>
@@ -342,6 +368,13 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); silentReque
       <label v-if="channel==='decrypt'" class="source-note">数据库密钥（64 位十六进制，可选）
         <input v-model="decryptKey" type="password" autocomplete="off" spellcheck="false" maxlength="64" placeholder="内存未命中时在此填入已校验密钥后再点开始采集" />
       </label>
+      <div v-if="channel==='decrypt'" class="source-note decrypt-dir-row">
+        <label class="decrypt-dir-label">微信数据目录（自动定位失败时手工填写）
+          <input v-model="decryptDataDir" type="text" autocomplete="off" spellcheck="false" placeholder="例如 C:\Users\你的用户名\Documents\xwechat_files 或 D:\xwechat_files" />
+        </label>
+        <button class="button button-light" :disabled="dataDirSaving" @click="saveDataDir">{{ dataDirSaving ? '保存中…' : '保存目录' }}</button>
+        <span v-if="dataDirMessage" class="decrypt-dir-message">{{ dataDirMessage }}</span>
+      </div>
        <details v-if="diagnosticText" class="source-diagnostics"><summary>查看本机诊断</summary><pre>{{ diagnosticText }}</pre></details>
       <p v-for="(e,i) in wechatSync.errors" :key="i" class="source-error">待核对 {{ e.room }} · {{ e.error }}</p>
     </section>
@@ -471,6 +504,7 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); silentReque
 .inbox-heading h1{margin:0;font-size:27px}.inbox-heading p{margin:6px 0 0}.inbox-heading a{color:#1769a8}.sync-start{display:inline-flex;align-items:center;padding:9px 14px;border-radius:8px;background:#2478c9;color:#fff!important;text-decoration:none;font-weight:600}
 .inbox-panel{min-width:0;padding:18px;background:#fff;border:1px solid #dfe8f1;border-radius:12px}
 .source-status,.inbox-columns,.binding-panel{margin-top:16px}.source-status strong{margin-right:8px}.source-actions{flex-basis:100%;justify-content:flex-start}.source-error{flex-basis:100%;margin:0;color:#a12c32}.source-error small{font-size:11px;margin-left:5px}.source-diagnostics{flex-basis:100%;color:#536a7f;font-size:12px}.source-diagnostics summary{cursor:pointer}.source-diagnostics pre{max-height:220px;overflow:auto;margin:8px 0 0;padding:9px;background:#f5f8fb;border-radius:6px;font:11px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}.source-note{flex-basis:100%;margin:0;color:#536a7f;font-size:13px}
+.decrypt-dir-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.decrypt-dir-label{flex:1 1 300px;display:grid;gap:4px}.decrypt-dir-label input{font:inherit;border:1px solid #becdde;border-radius:6px;padding:7px;background:#fff;color:inherit;min-width:0;width:100%;box-sizing:border-box}.decrypt-dir-message{font-size:12px;color:#186443}
 .inbox-columns{display:grid;grid-template-columns:minmax(265px,.85fr) minmax(0,1.15fr);gap:16px;align-items:start}
 h2{margin:0;font-size:17px}h3{margin:0;font-size:15px}p{color:#536a7f;overflow-wrap:anywhere}
 .receipt-list,.review-selections{list-style:none;padding:0;margin:12px 0}.receipt-list button{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;text-align:left;gap:5px 8px;padding:10px;border:1px solid #dfe8f1;border-radius:8px;background:#fff;color:inherit;font:inherit;cursor:pointer}.receipt-list li+li{margin-top:7px}.receipt-list button[aria-pressed=true]{border-color:#4388c6;background:#edf6ff}.receipt-list button span{min-width:0;overflow-wrap:anywhere}.receipt-list strong{display:block}.receipt-excerpt{grid-column:1/-1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#536a7f}

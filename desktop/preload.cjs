@@ -20,7 +20,10 @@ if (process.isMainFrame) {
         ipcRenderer.on('desktop:wechat:event', handler)
         return () => ipcRenderer.removeListener('desktop:wechat:event', handler)
       },
-      stop: () => invokeWechat('stop')
+      stop: () => invokeWechat('stop'),
+      saveDir: dir => ipcRenderer.invoke('desktop:wechat:saveDir', dir).catch(error => {
+        throw new Error(String(error?.message || '保存失败').replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''))
+      })
     })
   })
   contextBridge.exposeInMainWorld('dafuhaoSetup', {

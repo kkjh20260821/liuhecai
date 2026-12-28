@@ -43,7 +43,7 @@
       }
     ],
     "directories": {
-      "output": "release/0.2.2"
+      "output": "D:/dfh-build-out"
     },
     "files": [
       "main.cjs",
