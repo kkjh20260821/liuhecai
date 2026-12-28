@@ -26,6 +26,22 @@
     "productName": "大富豪",
     "executableName": "Dafuhao",
     "asar": true,
+    "asarUnpack": [
+      "resources/wechat-decrypt/**",
+      "resources/wechat-decrypt-bridge/**",
+      "resources/wechat-hook/**",
+      "resources/wxauto/**"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/wechat-decrypt",
+        "to": "wechat-decrypt"
+      },
+      {
+        "from": "resources/wechat-decrypt-bridge",
+        "to": "wechat-decrypt-bridge"
+      }
+    ],
     "directories": {
       "output": "release/0.2.2"
     },
