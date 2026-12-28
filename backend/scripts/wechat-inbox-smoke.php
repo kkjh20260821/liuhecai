@@ -118,7 +118,11 @@ catch (app\support\QuickParseException $e){inbox_check($e->errorCode==='GROUP_IN
 try { $settings($watch,['autoSubmit'=>true]); throw new RuntimeException('enabled auto-submit without a market'); }
 catch(app\support\QuickParseException $e) { inbox_check($e->errorCode==='WECHAT_LOTTERY_REQUIRED','旧群未配置彩种不能自动录单'); }
 $watch=$settings($watch,['lotteryCode'=>'MACAU']);
-$watch=$settings($watch,['autoSubmit'=>true]);
+$bulk=$service->saveGroup(['wx_account'=>'wxid_self','all'=>true,'autoSubmit'=>true])['items'];
+inbox_check($find($bulk,'1')['autoSubmit'] && count(array_filter($bulk,fn($g)=>$g['autoSubmit']))===1,'批量开启只处理已配置彩种的群');
+$bulk=$service->saveGroup(['wx_account'=>'wxid_self','all'=>true,'autoSubmit'=>false])['items'];
+inbox_check(!array_filter($bulk,fn($g)=>$g['autoSubmit']),'批量关闭后没有群自动录单');
+$watch=$settings($find($bulk,'1'),['autoSubmit'=>true]);
 sleep(1);
 $autoMsg['msg_time']=time();$autoMsg['watchGeneration']=$watch['generation'];
 $automatic=$service->ingest($autoMsg,'sqlite');

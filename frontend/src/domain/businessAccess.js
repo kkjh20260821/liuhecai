@@ -1,3 +1,4 @@
+import { ADMIN_PATH } from './adminPaths'
 export const BUSINESS_MODULE_ROUTES = [
   ['BUSINESS_DATA_CENTER', '/'], ['BUSINESS_SALESPERSONS', '/sales'],
   ['BUSINESS_ORDER_REVIEW', '/bet-details'], ['BUSINESS_ISSUES', '/issues'],
@@ -22,7 +23,7 @@ export function businessAccessFailure(path, account) {
 }
 export function canAccessBusiness(path, account) { return !businessAccessFailure(path, account) }
 export function firstBusinessPath(account) {
-  return BUSINESS_MODULE_ROUTES.find(([, path]) => canAccessBusiness(path, account))?.[1] || '/dfh-control-75d3957c717019e8'
+  return BUSINESS_MODULE_ROUTES.find(([, path]) => canAccessBusiness(path, account))?.[1] || ADMIN_PATH
 }
 export function businessAccessRedirect(to, account) {
   const failure = businessAccessFailure(to.path, account)

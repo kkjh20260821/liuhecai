@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test'
 import path from 'node:path'
 import { readFileSync } from 'node:fs'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
 
-const adminPath = '/dfh-control-75d3957c717019e8'
+const adminPath = ADMIN_ENTRY
 const screenshotRoot = path.resolve('../docs/verification')
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=', 'base64')
 

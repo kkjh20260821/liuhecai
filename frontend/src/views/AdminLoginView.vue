@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
+import { ADMIN_PATH, LEDGER_PATH } from '../domain/adminPaths'
 import { useRouter, useRoute } from 'vue-router'
 import { api } from '../api'
 import { redirectFailedDomainLogin } from '../domain/domainRouting'
@@ -14,11 +15,11 @@ async function submit() {
   try {
     if (props.mode === 'ledger' && tab.value === 'code') {
       await api.post('/api/accounting-access/public/login', { accessCode: accessCode.value })
-      router.push('/dfh-ledger-4f87c2a91b6d/view')
+      router.push(`${LEDGER_PATH}/view`)
     } else {
       await api.post('/api/admin/auth/login', { login: login.value, password: password.value })
       password.value = ''
-      router.push(props.mode === 'ledger' ? '/dfh-ledger-4f87c2a91b6d' : '/dfh-control-75d3957c717019e8')
+      router.push(props.mode === 'ledger' ? LEDGER_PATH : ADMIN_PATH)
     }
   } catch (e) { error.value = e.message; await redirectFailedDomainLogin(e) }
   finally { busy.value = false }

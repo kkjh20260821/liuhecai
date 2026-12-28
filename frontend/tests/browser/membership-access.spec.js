@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test'
 import path from 'node:path'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
 
 const captured=new WeakMap()
 test.beforeEach(({page})=>{const errors=[];captured.set(page,errors);page.on('pageerror',e=>errors.push(e.message))})
@@ -29,7 +31,7 @@ test('expired trial can log in; every business deep link returns to the wallet a
   expect((await page.request.post('/api/salespersons',{data:{name:'不应写入',shareRate:0,configs:[]}})).status()).toBe(403)
   expect(await data(await page.request.get('/api/salespersons'))).toEqual(before)
   expect((await page.request.post('/api/invites/account-drafts',{data:{}})).status()).toBe(403)
-  await page.goto('/dfh-control-75d3957c717019e8/login');await expect(page.getByRole('button',{name:'进入系统'})).toBeVisible()
+  await page.goto(`${ADMIN_ENTRY}/login`);await expect(page.getByRole('button',{name:'进入系统'})).toBeVisible()
 })
 
 test('expired paid wallet shows balance, own quote and mobile layout without registration or delegated renewal',async({page})=>{

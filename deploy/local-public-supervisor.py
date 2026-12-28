@@ -46,8 +46,16 @@ def start(name):
         raise RuntimeError('Port already occupied; refusing to replace existing process: '+str(port))
     output = (RUN/(name+'-console.log')).open('ab')
     handles.append(output)
-    args = [php, 'windows.php'] if name == 'api' else [php, 'scripts/lottery-sync-worker.php'] if name == 'lottery' else [nginx, '-p', prefix, '-c', 'conf/nginx.conf']
-    process = subprocess.Popen(args, cwd=ROOT/'backend' if name in ['api','lottery'] else RUN, env=environment if name in ['api','lottery'] else os.environ.copy(), stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, creationflags=FLAGS)
+    if name == 'api':
+        args = [php, 'windows.php']
+    elif name == 'lottery':
+        args = [php, 'scripts/lottery-sync-worker.php']
+    elif name in ('business','monitor'):
+        args = [php, 'scripts/local-background-worker.php', name]
+    else:
+        args = [nginx, '-p', prefix, '-c', 'conf/nginx.conf']
+    php_child = name in ['api','lottery','business','monitor']
+    process = subprocess.Popen(args, cwd=ROOT/'backend' if php_child else RUN, env=environment if php_child else os.environ.copy(), stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, creationflags=FLAGS)
     children[name] = process
     log('Started '+name+' PID '+str(process.pid))
     if port is None:
@@ -66,10 +74,18 @@ def start(name):
     raise RuntimeError(name+' did not become ready')
 
 def stop_children():
-    lottery = children.get('lottery')
-    if lottery and lottery.poll() is None:
-        lottery.terminate()
-        lottery.wait(15)
+    for name in ['lottery','business','monitor']:
+        process = children.get(name)
+        if process and process.poll() is None:
+            if STOP.exists():
+                try:
+                    process.wait(10)
+                except subprocess.TimeoutExpired:
+                    process.terminate()
+                    process.wait(10)
+            else:
+                process.terminate()
+                process.wait(10)
     edge = children.get('edge')
     if edge and edge.poll() is None:
         subprocess.run([nginx, '-p', prefix, '-c', 'conf/nginx.conf', '-s', 'quit'], cwd=RUN, capture_output=True, creationflags=FLAGS, timeout=10)
@@ -86,6 +102,9 @@ def stop_children():
 try:
     start('api')
     start('edge')
+    if environment.get('BACKGROUND_WORKERS_EXTERNAL') == 'true':
+        start('business')
+        start('monitor')
     if environment.get('LOTTERY_SYNC_ENABLED') == 'true':
         start('lottery')
     while not STOP.exists():
@@ -94,8 +113,11 @@ try:
             if process.poll() is not None:
                 log(name+' exited '+str(process.returncode)+'; restarting in 3 seconds')
                 time.sleep(3)
-                start(name)
+                if not STOP.exists():
+                    start(name)
         status = {'supervisorPid': os.getpid(), 'apiPid': children['api'].pid, 'nginxPid': children['edge'].pid,
+                  'businessPid': children['business'].pid if 'business' in children else None,
+                  'monitorPid': children['monitor'].pid if 'monitor' in children else None,
                   'url': config['url'], 'statePath': config['environment']['DFH_STATE_PATH'], 'updatedAt': datetime.datetime.now().isoformat()}
         status['lotteryPid'] = children['lottery'].pid if 'lottery' in children else None
         temporary = RUN/'processes.tmp'

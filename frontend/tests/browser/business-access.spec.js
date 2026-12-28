@@ -1,5 +1,7 @@
 import {test,expect} from '@playwright/test'
 import path from 'node:path'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
 
 const errors=new WeakMap()
 test.beforeEach(({page})=>{const found=[];errors.set(page,found);page.on('pageerror',e=>found.push(e.message))})
@@ -81,7 +83,7 @@ test('missing feature/role gates apply to boss and super admin; inconsistent mod
   }
   for(const kind of ['none','broken-review','broken-issues']){
     await signIn(page.request,kind);let reads=0;const observer=r=>{if(r.url().endsWith('/api/auth/me'))reads++};page.on('request',observer)
-    await page.goto('/');await expect(page).toHaveURL('/dfh-control-75d3957c717019e8/login');expect(reads).toBeLessThan(4);page.off('request',observer)
+    await page.goto('/');await expect(page).toHaveURL(`${ADMIN_ENTRY}/login`);expect(reads).toBeLessThan(4);page.off('request',observer)
     await page.goto('/feedback');await expect(page).toHaveURL('/feedback')
   }
 })

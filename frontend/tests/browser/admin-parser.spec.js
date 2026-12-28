@@ -1,6 +1,10 @@
 import {test,expect} from '@playwright/test'
+const { adminEntryPaths } = require('./adminEntryPaths')
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminEntryPaths()
 import path from 'node:path'
-const entry='/dfh-control-75d3957c717019e8',base='/api/admin/parser-rules'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const entry=ADMIN_ENTRY,base='/api/admin/parser-rules'
 const panel=p=>p.locator('.dfh-parser')
 const pageErrors=new WeakMap()
 test.beforeEach(async({page})=>{pageErrors.set(page,[]);page.on('pageerror',e=>pageErrors.get(page).push(e.message))})

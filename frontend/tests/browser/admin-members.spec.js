@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test'
 import path from 'node:path'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
 
-const adminPath='/dfh-control-75d3957c717019e8',shots=path.resolve('../docs/verification')
+const adminPath=ADMIN_ENTRY,shots=path.resolve('../docs/verification')
 const row=(page,id)=>page.locator(`[data-member-id="${id}"]`)
 async function data(response){expect(response.ok(),await response.text()).toBeTruthy();return (await response.json()).data}
 async function admin(page){
@@ -20,6 +22,50 @@ async function openDrawer(page,id){await row(page,id).getByRole('button',{name:'
 async function search(page,text){await page.getByLabel('搜索会员账号或姓名').fill(text);await page.locator('.am-search').getByRole('button',{name:'搜索',exact:true}).click();await expect(page.locator('.am-panel')).toHaveAttribute('aria-busy','false')}
 async function closeDrawer(page){await page.getByRole('dialog',{name:'会员管控',exact:true}).getByRole('button',{name:'关闭会员管控',exact:true}).click()}
 async function mutate(request,id,action,body={}){const current=await member(request,id);return request.fetch(`/api/admin/members/${id}/${action}`,{method:['display-name','status','password'].includes(action)?'PUT':'POST',data:{revision:current.revision,requestId:crypto.randomUUID(),...body}})}
+
+test('member entry codes: admin assignment, self-service change and shared restore', async ({page,browser})=>{
+  await admin(page)
+  const id='am-future', first='Fixture-A-'+crypto.randomUUID(), second='Fixture-B-'+crypto.randomUUID()
+  await search(page,id)
+  const drawer=await openDrawer(page,id)
+  const edit=drawer.getByRole('button',{name:'设置入口口令',exact:true})
+  await edit.click()
+  const modal=page.getByRole('dialog',{name:'设置会员入口口令'})
+  await modal.getByLabel('新入口口令',{exact:true}).fill(first)
+  await modal.getByLabel('确认入口口令',{exact:true}).fill(first)
+  await modal.getByRole('button',{name:'保存入口口令'}).click()
+  await expect(drawer).toContainText('已设独立口令')
+  const ctx=await browser.newContext({baseURL:'http://127.0.0.1:5174',viewport:{width:390,height:844}})
+  try {
+    const client=await ctx.newPage()
+    await client.goto('/login?mobile=1')
+    await client.locator('#access-code').fill(first)
+    await client.getByRole('button',{name:'下一步'}).click()
+    await expect(client.locator('#login-account')).toHaveValue(id+'@example.test')
+    await expect(client.locator('#login-account')).toHaveJSProperty('readOnly',true)
+    await client.locator('#login-password').fill('MemberTest_123')
+    await client.getByRole('button',{name:'登录',exact:true}).click()
+    await client.getByRole('button',{name:'设置',exact:true}).click()
+    await client.getByRole('menuitem',{name:/^入口口令/}).click()
+    const dialog=client.getByRole('dialog',{name:'入口口令',exact:true})
+    await expect(dialog).toContainText('已设独立口令')
+    await dialog.getByLabel('当前登录密码').fill('MemberTest_123')
+    await dialog.getByLabel('新入口口令',{exact:true}).fill(second)
+    await dialog.getByLabel('确认入口口令').fill(second)
+    await dialog.getByRole('button',{name:'保存入口口令'}).click()
+    await expect(client.getByRole('status').filter({hasText:'入口口令已更新'})).toBeVisible()
+    await data(await ctx.request.post('/api/auth/logout',{data:{}}))
+    expect((await ctx.request.post('/api/auth/access',{data:{accessCode:first}})).status()).toBe(401)
+    expect((await data(await ctx.request.post('/api/auth/access',{data:{accessCode:second}}))).username).toBe(id+'@example.test')
+    await data(await ctx.request.post('/api/auth/login',{data:{username:id+'@example.test',password:'MemberTest_123'}}))
+    if(await drawer.count())await closeDrawer(page)
+    await search(page,id);await openDrawer(page,id);await edit.click()
+    await modal.getByLabel('入口方式').selectOption({label:'恢复公共口令'})
+    await modal.getByRole('button',{name:'确认恢复公共口令'}).click()
+    await expect(drawer).toContainText('使用公共口令')
+    await data(await business(ctx.request,id))
+  } finally { await ctx.close() }
+})
 
 test('canonical member list, filters, hierarchy and mobile dialog use real identities',async({page})=>{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));await admin(page)
@@ -185,4 +231,29 @@ test('administrator local account wallet receipt retries once and full-price mem
   const identity=await data(await page.request.get('/api/auth/me'))
   expect(identity.planCode).toBe('PROFESSIONAL')
   expect(identity.permissions).toContain('ORDER_REVIEW')
+})
+
+test('super administrator adds a formal member and the member signs in',async({page,browser})=>{
+  await admin(page)
+  const address=`created-${Date.now()}@example.test`
+  const password=`Fixture-${crypto.randomUUID()}`
+  await page.getByRole('button',{name:'+ 添加会员',exact:true}).click()
+  const modal=page.getByRole('dialog',{name:'添加会员',exact:true})
+  await modal.getByLabel('登录账号',{exact:true}).fill(address)
+  await modal.getByLabel('会员姓名',{exact:true}).fill('新增正式会员')
+  await modal.getByLabel('登录密码',{exact:true}).fill(password)
+  await modal.getByLabel('确认密码',{exact:true}).fill(password)
+  await modal.getByLabel('正式套餐',{exact:true}).selectOption('BASIC')
+  const reply=page.waitForResponse(r=>r.url().endsWith('/api/admin/members/create')&&r.request().method()==='POST')
+  await modal.getByRole('button',{name:'创建会员',exact:true}).click()
+  const created=await data(await reply)
+  await expect(modal).toHaveCount(0)
+  await expect(row(page,created.member.userId)).toContainText(address)
+  expect(created.member).toMatchObject({account:address,planCode:'BASIC',membershipStatus:'PAID'})
+  const ctx=await browser.newContext({baseURL:'http://127.0.0.1:5174'})
+  try {
+    await data(await ctx.request.post('/api/auth/access',{data:{code:'local-demo-gate'}}))
+    await data(await ctx.request.post('/api/auth/login',{data:{username:address,password}}))
+    expect(await data(await ctx.request.get('/api/auth/me'))).toMatchObject({login:address,planCode:'BASIC',entitlementMode:'BOUND'})
+  } finally {await ctx.close()}
 })

@@ -1,7 +1,9 @@
 import {test,expect} from '@playwright/test'
 import path from 'node:path'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
 
-const adminPath='/dfh-control-75d3957c717019e8',shots=path.resolve('../docs/verification')
+const adminPath=ADMIN_ENTRY,shots=path.resolve('../docs/verification')
 const planFields=['planName','price','durationDays','active','sortOrder','rankingLimit','permissions']
 const card=(page,code)=>page.locator(`[data-plan-code="${code}"]`)
 async function data(response){expect(response.ok(),await response.text()).toBeTruthy();const result=await response.json();expect([0,'0']).toContain(result.code);return result.data}

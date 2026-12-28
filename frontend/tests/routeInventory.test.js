@@ -11,7 +11,16 @@ const routerSource = fs.readFileSync(path.join(import.meta.dirname, '..', 'src/r
 const workspaceSource = fs.readFileSync(path.join(import.meta.dirname, '..', 'src/domain/wechatWorkspaceEntry.js'), 'utf8')
 const localSource = `${routerSource}\n${workspaceSource}`
 
+const viteConfig = fs.readFileSync(path.join(import.meta.dirname, '..', 'vite.config.js'), 'utf8')
+const adminDefault = name => viteConfig.match(new RegExp(`${name === 'ADMIN_PATH' ? 'adminPath' : 'ledgerPath'} = valid\\([^)]*\\) \\|\\| '([^']+)'`))?.[1]
+
 function routeLiteral(pathname) {
+  if ([adminDefault('ADMIN_PATH'), adminDefault('LEDGER_PATH')].some(base => base && (pathname === base || pathname.startsWith(`${base}/`)))) {
+    const constant = pathname === adminDefault('ADMIN_PATH') || pathname.startsWith(`${adminDefault('ADMIN_PATH')}/`) ? 'ADMIN_PATH' : 'LEDGER_PATH'
+    const suffix = pathname.slice(adminDefault(constant).length)
+    const tokens = suffix === '' ? [`path: ${constant}`, `path: \`${constant}\``] : [`path: \`\${${constant}}${suffix}\``]
+    return tokens.some(token => routerSource.includes(token)) && routerSource.includes(`from './domain/adminPaths'`)
+  }
   return [`path: '${pathname}'`, `path: "${pathname}"`, `path: \`${pathname}\``].some(token => routerSource.includes(token))
 }
 

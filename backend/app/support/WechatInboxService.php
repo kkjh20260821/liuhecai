@@ -15,13 +15,19 @@ final class WechatInboxService
         $id = ParserRuleConfig::digest([$this->owner, $message['wx_account'], $message['group_id'], $message['msg_id']]);
         // Display names may change between deliveries. The source payload may not.
         $digest = ParserRuleConfig::digest(array_diff_key($message, ['group_name'=>true, 'sender_name'=>true]));
+        $bodyPath=WechatInboxBodyStore::pathFor($this->store->rootStore());
+        $asyncAuto=getenv('WECHAT_ASYNC_AUTO_SUBMIT_ENABLED')==='true';
         $result = null;
-        $this->store->update(function (array $state) use ($source, $message, $id, $digest, $generation, $watchOwner, &$result) {
+        $this->store->update(function (array $state) use ($source, $message, $id, $digest, $generation, $watchOwner, $asyncAuto, $bodyPath, &$result) {
             self::authorize($state);
             $row = $state['wechatInbox'][$id] ?? null;
             $duplicate = $row !== null;
             if ($duplicate && !hash_equals($row['payloadDigest'], $digest)) {
                 throw new QuickParseException('相同微信消息 ID 已存在，但消息内容不同', 'WECHAT_MESSAGE_CONFLICT', 409);
+            }
+            if($duplicate){
+                WechatInboxBodyStore::put($this->owner,$id,$digest,$message['content'],$bodyPath,$message['raw_xml']);
+                unset($row['content'],$row['raw_xml']);
             }
             $groupKey = ParserRuleConfig::digest([$message['wx_account'],$message['group_id']]);
             if (!$duplicate) {
@@ -49,28 +55,38 @@ final class WechatInboxService
                     $row['errorMessage'] = '撤回事件等待撤销原单';
                 } elseif ($source !== '' && $reason === null && ($binding['autoSubmit']??false) === true && $generation===$binding['generation']
                     && $message['msg_time'] >= $binding['autoSince']) {
-                    try {
-                        MembershipEntitlements::assertSnapshotFeature($state, 'AUTO_PROCESS');
-                        if (($paused = RecordingStatus::rejection()) !== null) {
-                            throw new QuickParseException($paused['message'], 'ORDER_RECORDING_PAUSED', 409);
-                        }
+                    if ($asyncAuto) {
                         $row['automatic'] = true;
-                        [$task] = self::prepareReview($state, $row, ['lotteryCode'=>$binding['lotteryCode']??null]);
-                        $queued = (new QuickTaskService($this->store))->enqueueInSnapshot($state, $this->owner, $task, $id);
-                        $row['taskId'] = $queued['taskId'];
-                        $row['attempt'] = 1;
+                        $row['automaticQueued'] = true;
                         $row['bindingRevision'] = $binding['revision'];
                         $row['bindingGeneration'] = $binding['generation']??null;
                         $row['status'] = 'QUEUED';
-                    } catch (AccountException|QuickParseException|\InvalidArgumentException $e) {
-                        // No receipt is committed on backpressure. The durable client retries the same ID.
-                        if ($e instanceof QuickParseException && $e->errorCode==='QUICK_QUEUE_FULL') throw $e;
-                        $needsPlay=$e instanceof QuickParseException && in_array($e->errorCode,['PLAY_REQUIRED','PLAY_SUBTYPE_REQUIRED'],true);
-                        $row['status'] = $needsPlay?'PENDING':'FAILED';
-                        $row['errorCode'] = $e instanceof QuickParseException ? $e->errorCode : ($e instanceof AccountException ? $e->errorCode : 'VALIDATION');
-                        $row['errorMessage'] = $e->getMessage();
+                    } else {
+                        try {
+                            MembershipEntitlements::assertSnapshotFeature($state, 'AUTO_PROCESS');
+                            if (($paused = RecordingStatus::rejection()) !== null) {
+                                throw new QuickParseException($paused['message'], 'ORDER_RECORDING_PAUSED', 409);
+                            }
+                            $row['automatic'] = true;
+                            [$task] = self::prepareReview($state, $row, ['lotteryCode'=>$binding['lotteryCode']??null]);
+                            $queued = (new QuickTaskService($this->store))->enqueueInSnapshot($state, $this->owner, $task, $id);
+                            $row['taskId'] = $queued['taskId'];
+                            $row['attempt'] = 1;
+                            $row['bindingRevision'] = $binding['revision'];
+                            $row['bindingGeneration'] = $binding['generation']??null;
+                            $row['status'] = 'QUEUED';
+                        } catch (AccountException|QuickParseException|\InvalidArgumentException $e) {
+                            // No receipt is committed on backpressure. The durable client retries the same ID.
+                            if ($e instanceof QuickParseException && $e->errorCode==='QUICK_QUEUE_FULL') throw $e;
+                            $needsPlay=$e instanceof QuickParseException && in_array($e->errorCode,['PLAY_REQUIRED','PLAY_SUBTYPE_REQUIRED'],true);
+                            $row['status'] = $needsPlay?'PENDING':'FAILED';
+                            $row['errorCode'] = $e instanceof QuickParseException ? $e->errorCode : ($e instanceof AccountException ? $e->errorCode : 'VALIDATION');
+                            $row['errorMessage'] = $e->getMessage();
+                        }
                     }
                 }
+                WechatInboxBodyStore::put($this->owner,$id,$digest,$message['content'],$bodyPath,$message['raw_xml']);
+                unset($row['content'],$row['raw_xml']);
                 $state['wechatInbox'][$id] = $row;
                 if (WechatRecallService::isRecall($row)) {
                     $this->autoRecall($state, $id, $binding ?? null, $generation);
@@ -105,6 +121,52 @@ final class WechatInboxService
             return $state;
         });
         return $result;
+    }
+
+    /** Parse a durable automatic receipt outside the root JSON write lock, then commit against its captured binding. */
+    public function processAutomatic(string $id,array $snapshot):bool
+    {
+        $row=$snapshot['wechatInbox'][$id]??null;
+        if(!is_array($row)||empty($row['automaticQueued'])||($row['status']??null)!=='QUEUED'||($row['taskId']??null)!==null)return false;
+        $row=self::row($snapshot,$id);$task=null;
+        try{
+            [$binding,$reason]=self::eligibility($snapshot,$row);
+            if($reason!==null)throw new QuickParseException($reason,'WECHAT_REVIEW_UNAVAILABLE',409);
+            if(($binding['revision']??null)!==($row['bindingRevision']??null)||($binding['generation']??null)!==($row['bindingGeneration']??null))throw new QuickParseException('微信消息的业务员绑定已变更','WECHAT_BINDING_CHANGED',409);
+            self::authorize($snapshot);
+            AccountDirectory::writable($snapshot['_account']);
+            MembershipEntitlements::assertSnapshotFeature($snapshot,'AUTO_PROCESS');
+            if(RecordingStatus::rejection()!==null)return false;
+            [$task]=self::prepareReview($snapshot,$row,['lotteryCode'=>$binding['lotteryCode']??null]);
+            $completed=false;
+            $this->store->update(function(array $state)use($id,$task,$row,&$completed){
+                $current=$state['wechatInbox'][$id]??null;
+                if(!is_array($current)||empty($current['automaticQueued'])||($current['status']??null)!=='QUEUED'||($current['taskId']??null)!==null)return $state;
+                [$fresh,$reason]=self::eligibility($state,$current);
+                if($reason!==null)throw new QuickParseException($reason,'WECHAT_REVIEW_UNAVAILABLE',409);
+                if(($fresh['revision']??null)!==($row['bindingRevision']??null)||($fresh['generation']??null)!==($row['bindingGeneration']??null))throw new QuickParseException('微信消息的业务员绑定已变更','WECHAT_BINDING_CHANGED',409);
+                self::authorize($state);
+                AccountDirectory::writable($state['_account']);
+                MembershipEntitlements::assertSnapshotFeature($state,'AUTO_PROCESS');
+                if(RecordingStatus::rejection()!==null)return $state;
+                $queued=(new QuickTaskService($this->store))->enqueueInSnapshot($state,$this->owner,$task,$id);
+                $current['taskId']=$queued['taskId'];$current['attempt']=1;$current['status']='QUEUED';unset($current['automaticQueued']);
+                $current['bindingRevision']=$fresh['revision'];$current['bindingGeneration']=$fresh['generation']??null;$current['errorCode']=null;$current['errorMessage']=null;$current['updatedAt']=date(DATE_ATOM);
+                $state['wechatInbox'][$id]=$current;$completed=true;return $state;
+            });
+            return $completed;
+        }catch(AccountException|QuickParseException|\InvalidArgumentException $e){
+            if($e instanceof QuickParseException&&$e->errorCode==='QUICK_QUEUE_FULL')return false;
+            $this->store->update(function(array $state)use($id,$e){
+                $current=$state['wechatInbox'][$id]??null;
+                if(!is_array($current)||empty($current['automaticQueued'])||($current['status']??null)!=='QUEUED'||($current['taskId']??null)!==null)return $state;
+                $needsPlay=$e instanceof QuickParseException&&in_array($e->errorCode,['PLAY_REQUIRED','PLAY_SUBTYPE_REQUIRED'],true);
+                $current['status']=$needsPlay?'PENDING':'FAILED';unset($current['automaticQueued']);
+                $current['errorCode']=$e instanceof QuickParseException?$e->errorCode:($e instanceof AccountException?$e->errorCode:'VALIDATION');
+                $current['errorMessage']=$e->getMessage();$current['updatedAt']=date(DATE_ATOM);$state['wechatInbox'][$id]=$current;return $state;
+            });
+            return true;
+        }
     }
 
     public function listing(mixed $before, mixed $wx=null, mixed $exceptions=null, mixed $person=null): array
@@ -232,7 +294,7 @@ final class WechatInboxService
             || ($hasLottery && ($all || !in_array($lotteryCode,[null,'MACAU','HONGKONG','MIXED'],true)))) {
             throw new \InvalidArgumentException('监听设置或群彩种无效');
         }
-        $this->store->update(function(array $state) use ($wx,$person,$mode,$auto,$hasLottery,$lotteryCode,$hasPlay,$play,$input) {
+        $this->store->update(function(array $state) use ($wx,$all,$person,$mode,$auto,$hasLottery,$lotteryCode,$hasPlay,$play,$input) {
             self::authorize($state);
             if ($auto || $hasPlay) MembershipEntitlements::assertSnapshotFeature($state,'AUTO_PROCESS');
             $found=false;
@@ -380,7 +442,9 @@ final class WechatInboxService
             $row['errorCode'] = null;
             $row['errorMessage'] = null;
             $row['updatedAt'] = date(DATE_ATOM);
-            $state['wechatInbox'][$id] = $row;
+            $stored=$row;
+            if(!array_key_exists('content',$state['wechatInbox'][$id]))unset($stored['content']);
+            $state['wechatInbox'][$id] = $stored;
             $result = self::publicRow($state, $row);
             return $state;
         });
@@ -403,7 +467,9 @@ final class WechatInboxService
             $row['errorCode'] = 'OPERATOR_IGNORED';
             $row['errorMessage'] = '操作员已忽略此消息';
             $row['updatedAt'] = date(DATE_ATOM);
-            $state['wechatInbox'][$id] = $row;
+            $stored=$row;
+            if(!array_key_exists('content',$state['wechatInbox'][$id]))unset($stored['content']);
+            $state['wechatInbox'][$id] = $stored;
             $result = self::publicRow($state, $row);
             return $state;
         });
@@ -435,7 +501,7 @@ final class WechatInboxService
         MembershipEntitlements::assertSnapshotFeature($state, 'AUTO_PROCESS');
         [$binding, $reason] = self::eligibility($state, $row);
         $retryable = $row['status'] === 'FAILED';
-        if (($row['taskId'] !== null && !$retryable) || $reason !== null) {
+        if (($row['taskId'] !== null && !$retryable) || (!empty($row['automaticQueued']) && ($row['status']!=='QUEUED' || empty($row['automatic']))) || $row['status']==='RECALLED' || WechatRecallService::isRecall($row) || $reason !== null) {
             throw new QuickParseException($reason ?? '这条消息已提交审核', 'WECHAT_REVIEW_UNAVAILABLE', 409);
         }
         $person = self::person($state, $binding['salespersonId']);
@@ -571,11 +637,14 @@ final class WechatInboxService
 
     private static function row(array $state, string $id): array
     {
-        return $state['wechatInbox'][$id] ?? throw new QuickParseException('微信收件记录不存在', 'WECHAT_INBOX_NOT_FOUND', 404);
+        $row=$state['wechatInbox'][$id] ?? throw new QuickParseException('微信收件记录不存在', 'WECHAT_INBOX_NOT_FOUND', 404);
+        if(!array_key_exists('content',$row))$row['content']=WechatInboxBodyStore::content((string)$state['_account']['id'],$row,$state['_wechatBodyPath']??null);
+        return $row;
     }
 
     private static function publicRow(array $state, array $row): array
     {
+        if(!array_key_exists('content',$row))$row['content']=WechatInboxBodyStore::content((string)$state['_account']['id'],$row,$state['_wechatBodyPath']??null);
         [$binding, $reason] = self::eligibility($state, $row);
         if (WechatRecallService::isRecall($row)) {
             // A withdrawal row is a decision record, never a bet: its status is

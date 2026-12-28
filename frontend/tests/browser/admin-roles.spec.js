@@ -1,6 +1,8 @@
 import {test,expect} from '@playwright/test'
 import path from 'node:path'
-const admin='/dfh-control-75d3957c717019e8'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const admin=ADMIN_ENTRY
 async function data(r){expect(r.ok(),await r.text()).toBeTruthy();return (await r.json()).data}
 async function login(page){await data(await page.request.post('/api/admin/auth/login',{data:{username:'admin@example.test',password:'ChangeAdmin_12345'}}));await page.goto(admin);await page.getByRole('button',{name:'角色管理',exact:true}).click();await expect(page.locator('.role-page')).toBeVisible();await expect(page.getByRole('button',{name:'＋ 新增管理员',exact:true})).toBeEnabled()}
 async function create(page,username,displayName){await page.getByRole('button',{name:'＋ 新增管理员',exact:true}).click();const dialog=page.getByRole('dialog');await dialog.getByLabel('登录账号',{exact:true}).fill(username);await dialog.getByLabel('管理员姓名',{exact:true}).fill(displayName);await dialog.getByLabel('初始密码',{exact:true}).fill('BrowserRole_12345');await dialog.getByRole('button',{name:'创建管理员',exact:true}).click();await expect(dialog).toHaveCount(0);return page.locator('.admin-row').filter({hasText:username})}
@@ -33,7 +35,7 @@ test('ledger respects ordinary administrator permissions and never exposes root 
  await login(page)
  await data(await page.request.post('/api/admin/roles/admins',{headers:{'Idempotency-Key':crypto.randomUUID()},data:{username:'browser_role_finance',displayName:'财务读取管理员',password:'BrowserRole_12345',permissions:['ADMIN_PAYMENTS','ADMIN_MEMBERS']}}))
  await data(await page.request.post('/api/admin/auth/logout',{data:{}}));await data(await page.request.post('/api/admin/auth/login',{data:{username:'browser_role_finance',password:'BrowserRole_12345'}}))
- await page.goto('/dfh-ledger-4f87c2a91b6d');const navigation=page.getByRole('navigation',{name:'后台模块'})
+ await page.goto(LEDGER_ENTRY);const navigation=page.getByRole('navigation',{name:'后台模块'})
  await expect(navigation.getByRole('button',{name:'会员管理',exact:true})).toBeVisible();await expect(navigation.getByRole('button',{name:'充值汇总',exact:true})).toBeVisible();await expect(navigation.getByRole('button',{name:'数据总览',exact:true})).toHaveCount(0);await expect(navigation.getByRole('button',{name:'临时查账授权',exact:true})).toHaveCount(0)
  await expect(page.getByRole('columnheader',{name:'操作',exact:true})).toHaveCount(0)
  expect((await page.request.get('/api/admin/dashboard')).status()).toBe(403);expect((await page.request.get('/api/admin/accounting-access')).status()).toBe(403)

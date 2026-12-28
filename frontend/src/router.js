@@ -5,6 +5,7 @@ import { membershipAccessRedirect } from './domain/membershipAccess'
 import { businessAccessRedirect } from './domain/businessAccess'
 import { WECHAT_WORKSPACE_PATH, openWechatWorkspace, workspaceMobileRedirect } from './domain/wechatWorkspaceEntry'
 import { showWorkspaceEntryNotice } from './state/wechatWorkspaceEntry'
+import { ADMIN_PATH, LEDGER_PATH } from './domain/adminPaths'
 
 // Keep the initial business shell light. Route views (especially the admin
 // workbench and its editors) are loaded only when the corresponding route is
@@ -47,11 +48,11 @@ const routes = [
   { path: '/wechat-qr', component: AppShell, children: [{ path: '', component: WechatQrView }], meta: { requiredPermission: 'WECHAT_AUTOMATION' } },
   { path: '/wechat-inbox', component: AppShell, children: [{ path: '', component: WechatInboxView }], meta: { requiredPermission: 'WECHAT_AUTOMATION' } },
   { path: WECHAT_WORKSPACE_PATH, name: 'wechat-auto-prototype', component: AppShell, meta: { requiredPermission: 'WECHAT_AUTOMATION' } },
-  { path: '/dfh-control-75d3957c717019e8/login', component: AdminLoginView, props: { mode: 'admin' }, meta: { public: true } },
-  { path: '/dfh-control-75d3957c717019e8', component: AdminView, props: { mode: 'admin' } },
-  { path: '/dfh-ledger-4f87c2a91b6d/login', component: AdminLoginView, props: { mode: 'ledger' }, meta: { public: true } },
-  { path: '/dfh-ledger-4f87c2a91b6d', component: AdminView, props: { mode: 'ledger' } },
-  { path: '/dfh-ledger-4f87c2a91b6d/view', component: AdminView, props: { mode: 'accounting' } },
+  { path: `${ADMIN_PATH}/login`, component: AdminLoginView, props: { mode: 'admin' }, meta: { public: true } },
+  { path: ADMIN_PATH, component: AdminView, props: { mode: 'admin' } },
+  { path: `${LEDGER_PATH}/login`, component: AdminLoginView, props: { mode: 'ledger' }, meta: { public: true } },
+  { path: LEDGER_PATH, component: AdminView, props: { mode: 'ledger' } },
+  { path: `${LEDGER_PATH}/view`, component: AdminView, props: { mode: 'accounting' } },
   { path: '/banks/add', redirect: '/rewards' },
   { path: '/zodiac-config/:pathMatch(.*)*', redirect: '/' },
   { path: '/admin/:pathMatch(.*)*', redirect: '/' },
@@ -69,9 +70,9 @@ router.beforeEach(async (to, from) => {
   }
   if (from.query.mobile === '1' && to.query.mobile === undefined) return { path: to.path, query: { ...to.query, mobile: '1' }, hash: to.hash, replace: true }
   if (to.meta.public) return true
-  if (to.path.startsWith('/dfh-control') || to.path.startsWith('/dfh-ledger')) {
+  if ([ADMIN_PATH, LEDGER_PATH, `${LEDGER_PATH}/view`].includes(to.path.replace(/\/$/, ''))) {
     try { await api.get(to.path.endsWith('/view')?'/api/accounting-access/public/session':'/api/admin/session');return true }
-    catch (_) {return to.path.startsWith('/dfh-control')?'/dfh-control-75d3957c717019e8/login':'/dfh-ledger-4f87c2a91b6d/login'}
+    catch (_) {return to.path.replace(/\/$/, '') === ADMIN_PATH ?`${ADMIN_PATH}/login`:`${LEDGER_PATH}/login`}
   }
   try { const data = await api.get('/api/auth/me'); if (navigation !== navigationGeneration) return false; setAccount(data.account);
     const membershipRedirect = membershipAccessRedirect(to, data.account)
@@ -115,7 +116,7 @@ router.beforeEach(async (to, from) => {
 let expiryCheck = null
 onMembershipExpiry(({ accountId }) => {
   const origin = identity.account
-  const isBusinessRoute = () => !router.currentRoute.value.meta.public && !/^\/dfh-(control|ledger)/.test(router.currentRoute.value.path)
+  const isBusinessRoute = () => !router.currentRoute.value.meta.public && ![ADMIN_PATH, LEDGER_PATH, `${LEDGER_PATH}/view`].includes(router.currentRoute.value.path.replace(/\/$/, ''))
   if (expiryCheck || !accountId || accountId !== origin?.id || !isBusinessRoute()) return
   // The local code can also describe an expired invited account. Confirm the
   // signed-in identity before redirecting, and discard results after switching.

@@ -1,6 +1,10 @@
 import {test,expect} from '@playwright/test'
+const { adminEntryPaths } = require('./adminEntryPaths')
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminEntryPaths()
 import path from 'node:path'
-const base='/api/admin/lottery',entry='/dfh-control-75d3957c717019e8'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const base='/api/admin/lottery',entry=ADMIN_ENTRY
 async function data(response,status=200){expect(response.status(),await response.text()).toBe(status);return(await response.json()).data}
 test('review correction, lost response, reasoned removal, explicit retry and undo preserve the final order truth',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message))

@@ -10,6 +10,7 @@ final class Bootstrap implements WebmanBootstrap
     public static function start(?\Workerman\Worker $worker): void
     {
         date_default_timezone_set(getenv('APP_TIMEZONE') ?: 'Asia/Shanghai');
+        if($worker!==null && getenv('BACKGROUND_WORKERS_EXTERNAL')==='true')return;
         if($worker!==null && getenv('DOCUMENT_STATISTICS_WORKER_ENABLED')!=='false'){
             $documents=new CurrentDocumentStatistics(StoreFactory::create());
             \Workerman\Timer::add(0.5,static function()use($documents){try{$documents->tick();}catch(\Throwable $e){error_log('Current document statistics worker: '.get_class($e));}});
@@ -36,9 +37,11 @@ final class Bootstrap implements WebmanBootstrap
             });
         }
         if($worker!==null && getenv('QUICK_WORKER_ENABLED')!=='false'){
-            $service=new AccountWorker(StoreFactory::create());
-            \Workerman\Timer::add(0.5, static function()use($service){
-                try{$service->tick();}catch(\Throwable $e){error_log('Quick task worker: '.$e->getMessage());}
+            $root=StoreFactory::create();
+            $service=new AccountWorker($root);
+            $wechat=new WechatAutoSubmitWorker($root);
+            \Workerman\Timer::add(0.5, static function()use($service,$wechat){
+                try{$service->tick();$wechat->tick();}catch(\Throwable $e){error_log('Quick task worker: '.get_class($e));}
             });
         }
         if($worker!==null && getenv('IMAGE_OCR_WORKER_ENABLED')!=='false'){

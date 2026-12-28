@@ -4,8 +4,8 @@ namespace app\support;
 /** Text grammar verified against saved source preview responses. Does not write orders. */
 final class QuickParser
 {
-    public const VERSION = 'observed-preview-20261228-v30';
-    public const EACH_MARKER = '(?:每个号码|每个数|每注|每组|各数|各号|各肖|各尾|各)';
+    public const VERSION = 'observed-preview-20261228-v31';
+    public const EACH_MARKER = '(?:每个号码|每个数|每注|每组|各组|各数|各号|各肖|各尾|各)';
 
     private const ZODIAC='[鼠牛虎兔龙蛇马羊猴鸡狗猪]';
     private const PACKED_ZODIAC='包[ \t]*'.self::ZODIAC;
@@ -277,7 +277,7 @@ final class QuickParser
                 $context['zodiacConfig']=ParserRuleRuntime::zodiac($marketState,$issue['issueNumber']);
                 $context['parserIdentity']=$runtime['identity'];
                 $context['parserAnnualReference']=['year'=>$propertySnapshot['lotteryYear'],'hash'=>ParserRuleConfig::hash($propertySnapshot)];
-                if($amountGroup['marker']==='每组' && $rule['size']===1 && !$hasExplicitPlay){
+                if($rule['size']===1 && ($amountGroup['marker']==='各组' || ($amountGroup['marker']==='每组' && !$hasExplicitPlay))){
                     throw new QuickParseException('每组计价需要指定组合玩法，请核对具体子玩法','PLAY_SUBTYPE_REQUIRED',422);
                 }
                 if (!$context['allowed']) throw new QuickParseException('当前业务员不允许录入'.$groupPlay,'PLAY_DISABLED',409);

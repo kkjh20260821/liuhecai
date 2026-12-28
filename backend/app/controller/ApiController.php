@@ -108,6 +108,12 @@ final class ApiController
             if ($path === '/auth/access/reset' && $method === 'POST') return $this->authResponse($this->auth->resetGate((string)$request->cookie('dfh_gate')));
             if ($path === '/auth/login' && $method === 'POST') return $this->login($request);
             if ($path === '/auth/remembered/login' && $method === 'POST') return $this->login($request,true);
+            if ($path === '/auth/entry-code' && in_array($method,['GET','PUT'],true)) {
+                if($request->get())return $this->json(null,422,'VALIDATION','入口设置不接受查询参数');
+                $result=$this->auth->entryCode($this->token($request)??'', $method==='GET'?null:$this->input($request),($request->securityClientIp??null)?:$request->getRemoteIp());
+                $result['headers']['Cache-Control']='no-store';
+                return $this->authResponse($result);
+            }
             if ($path === '/auth/password' && $method === 'PUT') return $this->authResponse($this->auth->changePassword($this->token($request)??'', $this->input($request), (($request->securityClientIp??null)?:$request->getRemoteIp())));
             if ($path === '/auth/me' && $method === 'GET') return $this->me($request);
             if ($path === '/client-downloads' || str_starts_with($path,'/client-downloads/')) {
@@ -317,7 +323,8 @@ final class ApiController
             }
             if ($path === '/admin/plans' || preg_match('#^/admin/plans/([^/]+)$#',$path)) return $this->adminPlanRoute($request,$path,$method);
             if ($path === '/admin/auth/me' || $path === '/admin/members' || $path === '/admin/relations' || $path === '/admin/members/extend-all-expiry'
-                || preg_match('#^/admin/members/([A-Za-z0-9_-]+)/(display-name|status|force-logout|unlock|password|extend-expiry|membership|membership-options|account-wallet/(?:recharge|debit))$#',$path)) return $this->adminMemberRoute($request,$path,$method);
+                || $path==='/admin/members/create'
+            || preg_match('#^/admin/members/([A-Za-z0-9_-]+)/(display-name|status|force-logout|unlock|password|entry-code|extend-expiry|membership|membership-options|account-wallet/(?:recharge|debit))$#',$path)) return $this->adminMemberRoute($request,$path,$method);
             if ($path === '/admin/session' && $method === 'GET') return $this->adminSession($request);
             if ($path === '/accounting-access/public/login' && $method === 'POST') return $this->accountingLogin($request);
             if ($path === '/accounting-access/public/session' && $method === 'GET') return $this->accountingSession($request);
@@ -377,9 +384,9 @@ final class ApiController
     private function access($request)
     {
         $data=$this->input($request);
-        $result=$this->auth->access((string)($data['accessCode']??$data['code']??''),(($request->securityClientIp??null)?:$request->getRemoteIp()));
-        $binding=\app\support\DomainRouting::binding($this->store->read(),(string)$request->host());
-        if($binding&&($result['status']??0)===200)$result['data']['username']=$binding['username'];
+        $code=$data['accessCode']??$data['code']??'';
+        $result=$this->auth->access(is_string($code)||is_int($code)?(string)$code:'',($request->securityClientIp??null)?:$request->getRemoteIp(),(string)$request->host());
+        $result['headers']['Cache-Control']='no-store';
         return $this->authResponse($result);
     }
     private function login($request,bool $remembered=false)
@@ -1084,7 +1091,8 @@ final class ApiController
             if($method!=='GET')return $this->json(null,405,'METHOD_NOT_ALLOWED','请求方法不支持');
             return $this->json($path==='/admin/auth/me'?$identity:($path==='/admin/members'?$service->listing($token,$request->get()):$service->relations($token,$request->get())));
         }
-        if($path==='/admin/members/extend-all-expiry'){$id=null;$operation='extend-all-expiry';}
+        if($path==='/admin/members/create'){$id=null;$operation='create';}
+        elseif($path==='/admin/members/extend-all-expiry'){$id=null;$operation='extend-all-expiry';}
         elseif(preg_match('#^/admin/members/([A-Za-z0-9_-]+)/account-wallet/(recharge|debit)$#',$path,$matches)){$id=$matches[1];$operation='account-wallet/'.$matches[2];}
         else{preg_match('#^/admin/members/([A-Za-z0-9_-]+)/([^/]+)$#',$path,$matches);$id=$matches[1]??null;$operation=$matches[2]??'';}
         if($id!==null && $operation==='membership-options') {
@@ -1099,7 +1107,12 @@ final class ApiController
             if($method!=='POST')return $this->json(null,405,'METHOD_NOT_ALLOWED','请求方法不支持');
             return $this->json($service->walletAction($token,$id,substr($operation,15),$this->input($request),(string)$request->header('idempotency-key')),201);
         }
-        $expected=in_array($operation,['display-name','status','password'],true)?'PUT':'POST';
+        if($id===null && $operation==='create'){
+            if($method!=='POST')return $this->json(null,405,'METHOD_NOT_ALLOWED','请求方法不支持');
+            if($request->get())return $this->json(null,422,'VALIDATION','创建会员不接受查询参数');
+            return $this->json($service->create($token,$this->input($request),(string)$request->header('idempotency-key')),201);
+        }
+        $expected=in_array($operation,['display-name','status','password','entry-code'],true)?'PUT':'POST';
         if($method!==$expected)return $this->json(null,405,'METHOD_NOT_ALLOWED','请求方法不支持');
         if($request->get())return $this->json(null,422,'VALIDATION','会员修改不接受查询参数');
         return $this->json($service->mutate($token,$id,$operation,$this->input($request),(string)$request->header('idempotency-key')));

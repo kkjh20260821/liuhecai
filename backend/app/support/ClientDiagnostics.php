@@ -5,9 +5,25 @@ namespace app\support;
 final class ClientDiagnostics
 {
     private const MAX_BATCH = 40;
-    private const MAX_PER_ACCOUNT = 500;
+    private const MAX_PER_ACCOUNT = 200;
+    private const MAX_AGE_SECONDS = 604800;
 
     public function __construct(private JsonStore $store) {}
+
+    /** Retain bounded, recent telemetry only; durable order and audit data are untouched. */
+    public static function pruneState(array $state,?int $now=null):array
+    {
+        $now??=time();foreach($state['clientDiagnostics']??[] as $owner=>$rows)if(is_array($rows)){
+            $next=self::pruneRows($rows,$now);if($next!==$rows)$state['clientDiagnostics'][$owner]=$next;
+        }return $state;
+    }
+    private static function pruneRows(array $rows,int $now):array
+    {
+        $cutoff=$now-self::MAX_AGE_SECONDS;
+        foreach($rows as $id=>$row){$date=$row['receivedAt']??($row['event']['at']??null);$timestamp=is_string($date)?strtotime($date):false;if($timestamp!==false&&$timestamp<$cutoff)unset($rows[$id]);}
+        if(count($rows)>self::MAX_PER_ACCOUNT){uasort($rows,static fn(array $a,array $b):int=>strcmp((string)($a['receivedAt']??''),(string)($b['receivedAt']??'')));$rows=array_slice($rows,-self::MAX_PER_ACCOUNT,null,true);}
+        return $rows;
+    }
 
     public function ingest(string $owner, array $input, string $kind): array
     {
@@ -30,12 +46,9 @@ final class ClientDiagnostics
 
         $this->store->update(function (array $state) use ($owner, $rows): array {
             $key = hash('sha256', $owner);
-            $existing = is_array($state['clientDiagnostics'][$key] ?? null) ? $state['clientDiagnostics'][$key] : [];
+            $existing = is_array($state['clientDiagnostics'][$key] ?? null) ? self::pruneRows($state['clientDiagnostics'][$key],time()) : [];
             foreach ($rows as $id => $row) $existing[$id] = $row;
-            if (count($existing) > self::MAX_PER_ACCOUNT) {
-                uasort($existing, static fn (array $a, array $b): int => strcmp((string)($a['receivedAt'] ?? ''), (string)($b['receivedAt'] ?? '')));
-                $existing = array_slice($existing, -self::MAX_PER_ACCOUNT, null, true);
-            }
+            $existing=self::pruneRows($existing,time());
             $state['clientDiagnostics'][$key] = $existing;
             return $state;
         });

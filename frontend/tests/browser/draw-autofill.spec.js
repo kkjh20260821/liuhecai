@@ -1,4 +1,6 @@
 import {test,expect} from '@playwright/test'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
 const base='/api/admin/lottery',panel=page=>page.locator('.dfh-lottery-manual'),dialog=page=>page.getByRole('dialog',{name:/修改开奖结果/})
 const balls=[1,2,3,4,5,6,7].map(n=>({number:String(n).padStart(2,'0'),color:'red',zodiac:'马'}))
 async function value(response){expect(response.status()).toBe(200);return(await response.json()).data}
@@ -7,7 +9,7 @@ async function setup(page){
  const current=await value(await page.request.get(base+'/current?lotteryCode=MACAU'))
  let row=(await value(await page.request.get(base+'/issues?lotteryCode=MACAU&pageSize=100'))).items.find(r=>r.issueNumber===current.issueNumber)
  const clock=Date.now();await value(await page.request.put(base+'/issues/'+row.issueNumber+'?lotteryCode=MACAU',{data:{requestId:crypto.randomUUID(),expectedRevision:row.revision,openAt:new Date(clock-7200000).toISOString(),drawAt:new Date(clock-3600000).toISOString(),numbers:[]}}))
- await page.goto('/dfh-control-75d3957c717019e8');await page.getByRole('button',{name:'开奖管理',exact:true}).click();await expect(panel(page).locator('.admin-lottery')).toHaveAttribute('aria-busy','false')
+ await page.goto(ADMIN_ENTRY);await page.getByRole('button',{name:'开奖管理',exact:true}).click();await expect(panel(page).locator('.admin-lottery')).toHaveAttribute('aria-busy','false')
  row=(await value(await page.request.get(base+'/issues?lotteryCode=MACAU&pageSize=100'))).items.find(r=>r.issueNumber===current.issueNumber)
  const index=(await value(await page.request.get(base+'/issues?lotteryCode=MACAU&pageSize=100'))).items.findIndex(r=>r.issueNumber===row.issueNumber)
  for(let i=0;i<Math.floor(index/20);i++){await panel(page).getByRole('button',{name:'下一页',exact:true}).click();await expect(panel(page).locator('.admin-lottery')).toHaveAttribute('aria-busy','false')}

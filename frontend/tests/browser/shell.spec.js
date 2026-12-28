@@ -67,7 +67,7 @@ test('settings matches observed six entries, closes predictably and keeps mobile
   await settings.press('ArrowDown')
   const menu = page.getByRole('menu', { name: '账户设置', exact: true })
   await expect(menu.getByRole('menuitem')).toHaveText([
-    '充值给直属下级钱包充值', '修改密码更新账户登录密码', '订阅管理套餐状态与充值记录',
+    '充值给直属下级钱包充值', '修改密码更新账户登录密码', '入口口令设置本账号的专属入口', '订阅管理套餐状态与充值记录',
     '登录设备管理有效登录会话', '邀请奖励邀请、返利与奖励明细', '教程中心快速熟悉业务流程'
   ])
   await expect(menu.getByRole('menuitem').first()).toBeFocused()

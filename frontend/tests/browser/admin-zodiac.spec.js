@@ -1,6 +1,8 @@
 import {test,expect} from '@playwright/test'
 import path from 'node:path'
-const admin='/dfh-control-75d3957c717019e8', year=new Date().getFullYear(), endpoint='/api/admin/zodiac-configs/'+year
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const admin=ADMIN_ENTRY, year=new Date().getFullYear(), endpoint='/api/admin/zodiac-configs/'+year
 async function data(response){expect(response.ok(),await response.text()).toBeTruthy();const body=await response.json();expect(body.code).toBe(0);return body.data}
 async function login(page){await data(await page.request.post('/api/admin/auth/login',{data:{username:'admin@example.test',password:'ChangeAdmin_12345'}}));await page.goto(admin);await page.getByRole('button',{name:'生肖配置',exact:true}).click();await expect(page.locator('.year-choice-grid button').first()).toBeEnabled()}
 async function current(request){return data(await request.get(endpoint))}

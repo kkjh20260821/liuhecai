@@ -9,7 +9,7 @@ final class AccountStore extends JsonStore
         'orderActionReceipts','orderActions','orderReviewReceipts','orderRevisions','textReviews',
         'exportLimits','exportReceipts','exportedOrders','orderExports','temaReplenishments','temaReplenishmentReceipts'];
     public function __construct(private JsonStore $root,private string $owner,private bool $worker=false) {}
-    public static function snapshot(array $state,string $owner): array
+    public static function snapshot(array $state,string $owner,?string $rootPath=null): array
     {
         $identity=AccountDirectory::find($state,$owner);
         if(!$identity)throw new AccountException('ACCOUNT_NOT_FOUND','账号不存在',404);
@@ -29,15 +29,16 @@ final class AccountStore extends JsonStore
         $out['_personalIssueOpeningConfigured']=$business['issueSettings']['personalOpeningConfigured']??(isset($business['issueSettings'])&&is_array($business['issueSettings'])&&array_key_exists('macau',$business['issueSettings']));
         foreach(IssueCatalog::MARKETS as $market)$out['_openingTimes'][$market]=OpeningTimePolicy::resolve($state,$owner,$market);
         $out['_entitlements']=MembershipEntitlements::resolve($state,$owner);
+        if($rootPath!==null)$out['_wechatBodyPath']=$rootPath;
         return $out;
     }
-    public function read(): array { return self::snapshot($this->root->read(),$this->owner); }
+    public function read(): array { return self::snapshot($this->root->read(),$this->owner,WechatInboxBodyStore::pathFor($this->root)); }
     public function rootStore(): JsonStore { return $this->root; }
     public function update(callable $mutator): array
     {
         $result=[];
         $this->root->update(function(array $root)use($mutator,&$result){
-            $current=self::snapshot($root,$this->owner);
+            $current=self::snapshot($root,$this->owner,WechatInboxBodyStore::pathFor($this->root));
             if(!$this->worker)AccountDirectory::writable($current['_account']);
             $result=$mutator($current);
             if(!is_array($result))throw new \RuntimeException('invalid account mutation');

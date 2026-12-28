@@ -2,9 +2,14 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
+import { checkedEntryCode } from '../domain/memberEntryCode'
+import { authEntryRequest } from '../domain/authEntry'
 import { clearAccount, identity } from '../state/account'
 
 const route = useRoute(), router = useRouter()
+const emit = defineEmits(['entry-saved'])
+const entry = ref(null)
+let entryRequest
 const mode = ref(''), busy = ref(false), error = ref(''), forget = ref(false), showCurrent = ref(false)
 const currentInput = ref(null), cancelButton = ref(null)
 const fields = reactive({ currentPassword: '', newPassword: '', confirmPassword: '' })
@@ -22,10 +27,23 @@ async function open(next) {
   trigger = document.activeElement
   resetPasswords(); error.value = ''; forget.value = false; mode.value = next
   await nextTick()
-  ;(next === 'password' ? currentInput.value : cancelButton.value)?.focus()
+  if (next === 'entry') {
+    entry.value = null
+    const request = entryRequest = authEntryRequest(signal => api.get('/api/auth/entry-code', { signal }))
+    try {
+      const value = await request.promise
+      if (entryRequest !== request) return
+      if (typeof value?.configured !== 'boolean' || !Number.isSafeInteger(value.revision)) throw new Error('入口设置读取失败')
+      entry.value = value
+      await nextTick()
+    } catch (e) { if (entryRequest === request) error.value = e.message; return }
+    finally { if (entryRequest === request) entryRequest = null }
+  }
+  ;(next === 'logout' ? cancelButton.value : currentInput.value)?.focus()
 }
 function close() {
   if (busy.value) return
+  entryRequest?.cancel(); entryRequest = null; entry.value = null
   mode.value = ''; error.value = ''; resetPasswords()
   trigger?.focus?.()
 }
@@ -51,6 +69,25 @@ async function submitPassword() {
   } catch (e) { error.value = e.message }
   finally { busy.value = false }
 }
+async function submitEntryCode() {
+  if (!entry.value || busy.value) return
+  error.value = ''
+  if (!fields.currentPassword) { error.value = '请填写当前登录密码'; return }
+  let entryCode
+  try { entryCode = checkedEntryCode(fields.newPassword, fields.confirmPassword) }
+  catch (e) { error.value = e.message; return }
+  busy.value = true
+  const revision = entry.value.revision
+  const request = entryRequest = authEntryRequest(signal => api.put('/api/auth/entry-code', { currentPassword: fields.currentPassword, entryCode, revision }, { signal }))
+  try {
+    const saved = await request.promise
+    if (entryRequest !== request) return
+    if (!saved?.configured || saved.revision !== revision + 1) throw new Error('保存结果待核对，请重新打开设置')
+    busy.value = false; entryRequest = null; close(); emit('entry-saved')
+  } catch (e) {
+    if (entryRequest === request) error.value = e.timeout ? '保存超时，请重新打开设置核对' : e.message
+  } finally { if (entryRequest === request) { busy.value = false; entryRequest = null } }
+}
 async function submitLogout() {
   if (busy.value) return
   busy.value = true; error.value = ''
@@ -69,13 +106,13 @@ function handleKeys(event) {
   if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
 }
-onBeforeUnmount(resetPasswords)
-defineExpose({ openPassword: () => open('password'), openLogout: () => open('logout') })
+onBeforeUnmount(() => { entryRequest?.cancel(); entryRequest = null; resetPasswords() })
+defineExpose({ openEntryCode: () => open('entry'), openPassword: () => open('password'), openLogout: () => open('logout') })
 </script>
 
 <template>
   <div v-if="mode" class="modal-backdrop" @click.self="close" @keydown="handleKeys">
-    <section class="dialog account-dialog" role="dialog" aria-modal="true" :aria-labelledby="mode === 'password' ? 'password-dialog-title' : 'logout-dialog-title'">
+    <section class="dialog account-dialog" role="dialog" aria-modal="true" :aria-labelledby="mode === 'entry' ? 'entry-dialog-title' : mode === 'password' ? 'password-dialog-title' : 'logout-dialog-title'">
       <template v-if="mode === 'password'">
         <header><div><small>账户安全</small><h2 id="password-dialog-title">修改密码</h2></div><button class="icon-button" aria-label="关闭修改密码" :disabled="busy" @click="close">×</button></header>
         <p class="account-dialog-account">当前账号 <b>{{ accountName }}</b></p>
@@ -87,6 +124,19 @@ defineExpose({ openPassword: () => open('password'), openLogout: () => open('log
           <p v-if="error" class="form-error" role="alert">{{ error }}</p>
           <footer><button type="button" class="button button-light" :disabled="busy" @click="close">取消</button><button type="submit" class="button button-primary" :disabled="busy">{{ busy ? '保存中…' : '保存新密码' }}</button></footer>
         </form>
+      </template>
+      <template v-else-if="mode === 'entry'">
+        <header><div><small>账户安全</small><h2 id="entry-dialog-title">入口口令</h2></div><button class="icon-button" aria-label="关闭入口设置" :disabled="busy" @click="close">×</button></header>
+        <p class="account-dialog-account"><b>{{ accountName }}</b> · {{ entry ? (entry.configured ? '已设独立口令' : '使用公共口令') : error ? '读取失败' : '读取中…' }}</p>
+        <form v-if="entry" @submit.prevent="submitEntryCode">
+          <label class="field-label">当前登录密码<input ref="currentInput" v-model="fields.currentPassword" type="password" autocomplete="current-password" :disabled="busy" required /></label>
+          <label class="field-label">新入口口令<input v-model="fields.newPassword" type="password" autocomplete="new-password" :disabled="busy" required maxlength="72" placeholder="至少 6 个字符，须与登录密码不同" /></label>
+          <label class="field-label">确认入口口令<input v-model="fields.confirmPassword" type="password" autocomplete="new-password" :disabled="busy" required maxlength="72" /></label>
+          <p class="muted password-session-note">下次登录先输入专属口令，再输入登录密码。公共口令将不再适用于本账号，已登录设备保持在线。</p>
+          <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+          <footer><button type="button" class="button button-light" :disabled="busy" @click="close">取消</button><button class="button button-primary" type="submit" :disabled="busy">{{ busy ? '保存中…' : '保存入口口令' }}</button></footer>
+        </form>
+        <p v-else-if="error" class="form-error" role="alert">{{ error }}</p>
       </template>
       <template v-else>
         <header><h2 id="logout-dialog-title">确认退出</h2><button class="icon-button" aria-label="关闭退出确认" :disabled="busy" @click="close">×</button></header>

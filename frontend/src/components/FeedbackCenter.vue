@@ -1,5 +1,6 @@
 <script setup>
 import { createRequestId } from '../domain/requestId'
+import { ADMIN_PATH } from '../domain/adminPaths'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
@@ -93,7 +94,7 @@ function fail(e) {
   error.value = e.message || '暂时无法完成操作，请重试'
   if (e.status === 401) {
     list.value = { items: [], total: 0 }; detail.value = null; overview.value = null; stopStream?.()
-    router.replace(admin.value ? '/dfh-control-75d3957c717019e8/login' : '/login')
+    router.replace(admin.value ? `${ADMIN_PATH}/login` : '/login')
   }
 }
 async function loadSummary() {

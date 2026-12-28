@@ -1,8 +1,10 @@
 import {test,expect} from '@playwright/test'
 import fs from 'node:fs/promises'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
 const base='/api/admin/lottery',query='?lotteryCode=MACAU',panel=page=>page.locator('.dfh-lottery-manual'),modal=page=>page.locator('.issue-deletion-dialog')
 async function data(response,status=200){expect(response.status(),await response.text()).toBe(status);return(await response.json()).data}
-async function admin(page){await data(await page.request.post('/api/admin/auth/login',{data:{username:'admin@example.test',password:'ChangeAdmin_12345'}}));await page.goto('/dfh-control-75d3957c717019e8');await page.getByRole('button',{name:'开奖管理',exact:true}).click();await expect(panel(page).locator('.admin-lottery')).toHaveAttribute('aria-busy','false')}
+async function admin(page){await data(await page.request.post('/api/admin/auth/login',{data:{username:'admin@example.test',password:'ChangeAdmin_12345'}}));await page.goto(ADMIN_ENTRY);await page.getByRole('button',{name:'开奖管理',exact:true}).click();await expect(panel(page).locator('.admin-lottery')).toHaveAttribute('aria-busy','false')}
 async function business(page){await data(await page.request.post('/api/auth/access',{data:{accessCode:'local-demo-gate'}}));await data(await page.request.post('/api/auth/login',{data:{username:'demo@example.test',password:'ChangeMe_12345'}}))}
 async function remove(page,issue){const task=await data(await page.request.post(base+'/deletions'+query+'&issueNumber='+issue,{data:{},headers:{'Idempotency-Key':crypto.randomUUID()}}));await expect.poll(async()=>(await data(await page.request.get(base+'/deletions'+query))).find(row=>row.id===task.id)?.status).toBe('COMPLETED');return task}
 

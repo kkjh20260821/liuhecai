@@ -1,6 +1,8 @@
 import {test,expect} from '@playwright/test'
 import path from 'node:path'
-const base='/api/admin/order-statistics/current-documents',entry='/dfh-control-75d3957c717019e8'
+import { adminPaths } from './adminEntryPaths'
+const { admin: ADMIN_ENTRY, ledger: LEDGER_ENTRY } = adminPaths()
+const base='/api/admin/order-statistics/current-documents',entry=ADMIN_ENTRY
 async function data(response,status=200){expect(response.status(),await response.text()).toBe(status);return(await response.json()).data}
 async function login(page){await data(await page.request.post('/api/admin/auth/login',{data:{username:'admin@example.test',password:'ChangeAdmin_12345'}}));await page.goto(entry)}
 async function ready(page){await expect(page.locator('.document-summary')).toBeVisible({timeout:15000});await expect(page.locator('.document-progress')).toHaveCount(0);await expect(page.locator('.document-card').first()).toBeVisible()}

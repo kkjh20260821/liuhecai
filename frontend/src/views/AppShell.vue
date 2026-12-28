@@ -48,6 +48,7 @@ function drawZodiac(number) {
 const settings = computed(() => [
   { label: '充值', detail: '给直属下级钱包充值', icon: 'wallet', action: 'wallet' },
   { label: '修改密码', detail: '更新账户登录密码', icon: 'key', action: 'password' },
+  { label: '入口口令', detail: '设置本账号的专属入口', icon: 'key', action: 'entryCode' },
   { label: '订阅管理', detail: '套餐状态与充值记录', icon: 'diamond', path: '/subscription' },
   { label: '登录设备', detail: '管理有效登录会话', icon: 'screen', path: '/devices' },
   { label: '邀请奖励', detail: '邀请、返利与奖励明细', icon: 'gift', path: '/rewards' },
@@ -79,7 +80,7 @@ function outside(event) { if (settingsOpen.value && !settingsAnchor.value?.conta
 function focusOutside(event) { if (settingsOpen.value && !settingsAnchor.value?.contains(event.target)) closeSettings() }
 function openWallet(row) { closeSettings(settingsOpen.value); walletDialog.value?.open(row) }
 provide('openDownlineWallet', openWallet)
-function activateSetting(item) { if (item.action === 'wallet') openWallet(); else if (item.action === 'password') openPassword(); else closeSettings() }
+function activateSetting(item) { if (item.action === 'wallet') openWallet(); else if (item.action === 'password') openPassword(); else if (item.action === 'entryCode') { closeSettings(true); accountDialogs.value?.openEntryCode() } else closeSettings() }
 function transferred(result) { toast.value = `已向 ${result.childName} 本地演示转账 ¥${result.debit.amount}，不涉及真实资金` }
 async function refresh() {
   if (refreshing.value) return
@@ -141,7 +142,7 @@ function openLogout() { settingsOpen.value = false; accountDialogs.value?.openLo
     <main class="route-content" :class="{ 'tutorial-route': route.path === '/tutorials', 'feedback-route': route.path === '/feedback', 'account-center-route': ['/subscription','/devices','/rewards'].includes(route.path) }"><RouterView /></main>
     <AnnouncementHost ref="announcements" />
     <div v-if="toast" class="toast-message" role="status">{{ toast }} <button aria-label="关闭提示" @click="toast=''">×</button></div>
-    <AccountDialogs ref="accountDialogs" />
+    <AccountDialogs :key="identity.account?.id" ref="accountDialogs" @entry-saved="toast='入口口令已更新，下次登录请使用新口令'" />
     <DownlineWalletDialog v-if="!expired" ref="walletDialog" @transferred="transferred" />
   </div>
 </template>

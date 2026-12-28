@@ -24,6 +24,14 @@ final class MembershipPurchaseRepository
         (new NormalizedBillingRepository($this->store))->mirrorAccounts($state);
         $this->upsertBusinessRows(['membershipPlanSnapshots'=>[$snapshot],'membershipBindings'=>[$binding]]);
     }
+    /** Store an administrator's grant without creating a purchase or wallet event. */
+    public function mirrorAdminGrant(array $state,array $snapshot,array $binding): void {
+        if(!$this->pdo->inTransaction())throw new \LogicException('admin grant requires root transaction');
+        if(!$this->store->membershipPurchaseReady())throw new AccountException('PAYMENT_STORAGE_NOT_READY','会员权益表尚未迁移就绪',503);
+        if($snapshot['planCode']==='TRIAL'||$binding['sourceType']!=='ADMIN_MEMBERSHIP'||$binding['planSnapshotId']!==$snapshot['snapshotId'])throw new \LogicException('invalid admin grant binding');
+        (new NormalizedBillingRepository($this->store))->mirrorAccounts($state);
+        $this->upsertBusinessRows(['membershipPlanSnapshots'=>[$snapshot],'membershipBindings'=>[$binding]]);
+    }
     private function systemWallet(string $publicId,string $login,string $display): array {
         $q=$this->pdo->prepare('SELECT account_id FROM runtime_account_links WHERE public_id=? FOR UPDATE');$q->execute([$publicId]);$account=$q->fetchColumn();
         if($account===false){$find=$this->pdo->prepare('SELECT id,account_type FROM accounts WHERE login_name=? FOR UPDATE');$find->execute([$login]);$row=$find->fetch();if($row!==false)throw new \RuntimeException('reserved system identity exists without explicit membership link');$this->pdo->prepare('INSERT INTO accounts(login_name,display_name,password_hash,account_type,status,created_at,updated_at) VALUES (?,?,?,\'SYSTEM\',\'DISABLED\',?,?)')->execute([$login,$display,'$runtime$'.hash('sha256',$publicId),gmdate('Y-m-d H:i:s.u'),gmdate('Y-m-d H:i:s.u')]);$account=(int)$this->pdo->lastInsertId();$this->pdo->prepare('INSERT INTO runtime_account_links(public_id,account_id,created_at) VALUES (?,?,?)')->execute([$publicId,$account,gmdate('Y-m-d H:i:s.u')]);}
