@@ -42,6 +42,7 @@ const lotteryCode = ref(market.lotteryCode === 'HONGKONG' ? 'HONGKONG' : 'MACAU'
 const fallbackPlayCode = ref('')
 const selectedWatch = computed(() => groups.value.find(g => g.group_id === selected.value?.group_id && g.salespersonId === selected.value?.salespersonId))
 const busy = ref(false)
+const silentRefreshing = ref(false)
 const error = ref('')
 const message = ref('')
 const canReview = computed(() => identity.account?.permissions?.includes('AUTO_PROCESS'))
@@ -57,6 +58,7 @@ const diagnosticText = computed(() => {
   try { return JSON.stringify(value, null, 2) } catch { return String(value) }
 })
 let requests = new AbortController()
+let silentRequests = new AbortController()
 let poll
 let refreshPending = false
 
@@ -67,6 +69,9 @@ function formatTime(seconds) {
 
 async function run(action, quiet=false) {
   if (busy.value) return
+  // A user-initiated action cancels any in-flight silent refresh so its results
+  // cannot overwrite the fresh state this action is about to produce.
+  silentRequests.abort(); silentRequests = new AbortController(); silentRefreshing.value = false
   busy.value = true
   if (!quiet) { error.value = ''; message.value = '' }
   const { signal } = requests
@@ -75,6 +80,22 @@ async function run(action, quiet=false) {
   finally {
     if (!signal.aborted) {
       busy.value = false
+      if (refreshPending) void refreshReceipts()
+    }
+  }
+}
+
+// Silent refreshes keep the page live without flipping `busy`, so buttons stay
+// clickable while the periodic 5-second poll or delivery notification reloads.
+async function runSilent(action) {
+  if (busy.value || silentRefreshing.value) return
+  silentRefreshing.value = true
+  const { signal } = silentRequests
+  try { await action({ signal }) }
+  catch { /* background refresh failures surface on the next cycle or a manual reload */ }
+  finally {
+    if (!signal.aborted) {
+      silentRefreshing.value = false
       if (refreshPending) void refreshReceipts()
     }
   }
@@ -123,10 +144,10 @@ function reload() {
 
 function refreshReceipts() {
   refreshPending = false
-  return run(async options => {
+  return runSilent(async options => {
     if (!cursor.value) await loadPage(null, options)
     await loadDirectory(options)
-  }, true)
+  })
 }
 
 function turnPage(forward) {
@@ -267,20 +288,23 @@ watch(() => wechatSync.value.wxid, id => { if (id) managedAccount.value='' })
 watch(wx,()=>{selectedPerson.value=''; message.value=error.value=''})
 watch([wx,exceptions,selectedPerson],()=>{
   requests.abort(); requests=new AbortController(); busy.value=refreshPending=false
+  silentRequests.abort(); silentRequests=new AbortController(); silentRefreshing.value=false
   selectRow(null); rows.value=[]; history.value=[]; groups.value=[]; today.value={}
   void reload()
 })
 watch(() => wechatSync.value.delivered, (count, previous) => {
   if (count <= previous) return
-  if (busy.value) refreshPending = true
+  if (busy.value || silentRefreshing.value) refreshPending = true
   else void refreshReceipts()
 })
 watch([lotteryCode, fallbackPlayCode], () => { review.value = null })
 watch(() => identity.account?.id, account => {
   requests.abort()
   requests = new AbortController()
+  silentRequests.abort()
+  silentRequests = new AbortController()
   stopPoll()
-  busy.value = refreshPending = false
+  busy.value = refreshPending = silentRefreshing.value = false
   managedAccount.value=''
   savedAccounts.value=[]
   rows.value = groups.value = people.value = history.value = []
@@ -293,7 +317,7 @@ watch(() => identity.account?.id, account => {
 })
 onMounted(() => { void reload(); void wechatFlow.refresh() })
 const statsTimer = setInterval(() => { if (!busy.value && !document.hidden) void refreshReceipts() },5000)
-onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); stopPoll() })
+onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); silentRequests.abort(); stopPoll() })
 </script>
 
 <template>
