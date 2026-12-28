@@ -5,12 +5,16 @@ namespace app\support;
 class JsonStore
 {
     private string $path;
+    private static array $initializedPaths=[];
 
     public function __construct(?string $path = null)
     {
         $this->path=$path ?: (getenv('DFH_STATE_PATH') ?: dirname(__DIR__,2).'/storage/state.json');
         if (!is_dir(dirname($this->path))) mkdir(dirname($this->path),0700,true);
-        $this->update([self::class, 'upgrade']);
+        if(!isset(self::$initializedPaths[$this->path])){
+            $this->update([self::class, 'upgrade']);
+            self::$initializedPaths[$this->path]=true;
+        }
     }
 
     /** Add missing module state without replacing existing members or balances. */
@@ -58,6 +62,8 @@ class JsonStore
         return FeedbackService::upgrade($state);
     }
 
+    public function path():string{return $this->path;}
+
     public function read(): array
     {
         $fp=fopen($this->path,'rb');
@@ -76,6 +82,7 @@ class JsonStore
             $state=$raw===''?self::seed():$this->decode($raw);
             $next=$mutator(ContinuousIntake::advance($state));
             if(!is_array($next))throw new \RuntimeException('invalid store mutation');
+            if($next===$state)return $state;
             IssueDeletionGuard::enforce($state,$next);
             $encoded=json_encode($next,JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT|JSON_THROW_ON_ERROR);
             // JSON mode is for development; MySQL is required for crash-safe commits.

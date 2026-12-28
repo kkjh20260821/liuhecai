@@ -21,8 +21,9 @@ final class ImageOcrWorker
             finally{if($this->claim===null){$this->engine=null;}}
         }
         if(RecordingStatus::rejection()!==null)return;
-        foreach(AccountDirectory::all($this->root->read()) as $account){
-            $owner=(string)$account['id'];$store=new AccountStore($this->root,$owner,true);$snapshot=$store->read();
+        $rootSnapshot=$this->root->read();
+        foreach(AccountDirectory::all($rootSnapshot) as $account){
+            $owner=(string)$account['id'];$store=new AccountStore($this->root,$owner,true);$snapshot=AccountStore::snapshot($rootSnapshot,$owner,WechatInboxBodyStore::pathFor($this->root));
             $candidates=array_filter($snapshot['quickImageCases']??[],static fn($row)=>in_array($row['status']??null,['OCR_QUEUED','OCR_PROCESSING'],true));
             if(!$candidates)continue;
             foreach($candidates as $row){
