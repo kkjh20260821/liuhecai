@@ -903,8 +903,11 @@ def _candidate_xwechat_roots() -> list[str]:
             os.path.join(install_path, "xwechat_files"),
         ])
     # Common portable/custom layouts, including D:\wechat\TencentWeixin\Weixin.
-    for drive in "CDEFGHIJ":
+    # Also cover drive-root placements such as H:\xwechat_files (WeChat lets
+    # users pick any directory via "存储位置" in settings).
+    for drive in "CDEFGHIJKLMNOPQRSTUVWXYZ":
         roots.extend([
+            f"{drive}:\\xwechat_files",
             f"{drive}:\\wechat\\xwechat_files",
             f"{drive}:\\Tencent\\xwechat_files",
             f"{drive}:\\WeChat\\xwechat_files",
