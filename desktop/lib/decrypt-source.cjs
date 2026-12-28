@@ -37,6 +37,21 @@ function pythonAvailable(python) {
   }
 }
 
+// Return the first reachable Python command. When the preferred command is the
+// default 'python' and it is not in PATH, try 'python3' before giving up.
+// A missing pycryptodome is intentionally allowed through so the bridge process
+// itself can emit the "pip install pycryptodome" hint on stderr.
+function resolveAvailablePython(preferred) {
+  const reachable = cmd => {
+    try { return spawnSync(cmd, ['-c', 'import sys; sys.exit(0)'], { windowsHide: true, timeout: 3000 }).status === 0 }
+    catch { return false }
+  }
+  if (preferred !== 'python' || reachable('python')) return preferred
+  if (reachable('python3')) return 'python3'
+  throw safeError('DECRYPT_BRIDGE_MISSING',
+    'Python 3 未安装或不在系统 PATH 中，请安装 Python 3 并运行 pip install pycryptodome 后重试')
+}
+
 function copyRuntimeFile(src, dest) {
   fs.mkdirSync(path.dirname(dest), { recursive: true })
   const data = fs.readFileSync(src)
@@ -105,9 +120,11 @@ function bridgeCommand({ env, resourcesPath, userDataPath }) {
   }
   // Nuitka onefile can stall on handshake under Windows Defender. Prefer a
   // local Python interpreter with pycryptodome when the script is available.
-  if (fs.existsSync(script) && pythonAvailable(python)) {
+  // Try 'python3' as well when the default 'python' command is absent.
+  const availPython = python === 'python' && !pythonAvailable('python') && pythonAvailable('python3') ? 'python3' : python
+  if (fs.existsSync(script) && pythonAvailable(availPython)) {
     const runtimeScript = copyRuntimeFile(script, path.join(userDataPath, 'wechat-decrypt-runtime', 'bridge_server.py'))
-    return { cmd: python, args: [runtimeScript, '--port', '0'], scriptDir: path.dirname(runtimeScript) }
+    return { cmd: availPython, args: [runtimeScript, '--port', '0'], scriptDir: path.dirname(runtimeScript) }
   }
   try {
     const runtimeExe = resolvePackagedExe({ env, resourcesPath, userDataPath, resourceRoots })
@@ -120,7 +137,10 @@ function bridgeCommand({ env, resourcesPath, userDataPath }) {
   // before spawning Python. Python cannot open files inside an asar archive because
   // asar is only transparent to Electron's patched fs, not to the OS or Python.
   const runtimeScript = copyRuntimeFile(script, path.join(userDataPath, 'wechat-decrypt-runtime', 'bridge_server.py'))
-  return { cmd: python, args: [runtimeScript, '--port', '0'], scriptDir: path.dirname(runtimeScript) }
+  // Never hand an unreachable interpreter to spawn(): 'python' missing from PATH
+  // would surface as ENOENT deep in the child process instead of this clear error.
+  const launchPython = resolveAvailablePython(python)
+  return { cmd: launchPython, args: [runtimeScript, '--port', '0'], scriptDir: path.dirname(runtimeScript) }
 }
 
 /** Parse one SSE frame block into {id,event,data}. */
