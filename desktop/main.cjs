@@ -170,8 +170,8 @@ function getWxAutoService() {
   if (!wechatChannel) return null
   if (wechatChannel==='sqlite') return new PlainSource(process.env.DFH_WECHAT_DB,process.env.DFH_WECHAT_ACCOUNT)
   if (wechatChannel==='callback') return new CallbackSource(Number(process.env.DFH_WECHAT_PORT),process.env.DFH_WECHAT_CALLBACK_KEY,process.env.DFH_WECHAT_ACCOUNT)
-  if (wechatChannel==='hook') return new HookSource({ env: process.env, resourcesPath: app.getAppPath(), userDataPath: app.getPath('userData'), log: message => console.log(message) })
-  if (wechatChannel==='decrypt') return new DecryptSource({ env: process.env, resourcesPath: app.getAppPath(), userDataPath: app.getPath('userData'), log: message => console.log(message) })
+  if (wechatChannel==='hook') return new HookSource({ env: process.env, resourcesPath: process.resourcesPath, userDataPath: app.getPath('userData'), log: message => console.log(message) })
+  if (wechatChannel==='decrypt') return new DecryptSource({ env: process.env, resourcesPath: process.resourcesPath, userDataPath: app.getPath('userData'), log: message => console.log(message) })
   return useCarProtocol
     ? new WxAutoService({ appPath: app.getAppPath(),
       resourcesPath: process.env.DFH_WXAUTO_RESOURCES_DIR || (app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '..', 'analysis/3.0.76-wechat/app/resources')),
