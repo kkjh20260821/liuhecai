@@ -91,7 +91,17 @@ function bridgeCommand({ env, resourcesPath, userDataPath }) {
     if (!fs.existsSync(exe)) throw safeError('DECRYPT_BRIDGE_MISSING', 'DFH_WECHAT_DECRYPT_EXE 指向的桥组件不存在')
     return { cmd: exe, args: ['--port', '0'] }
   }
-  const resourceRoots = [resourcesPath, path.join(resourcesPath, 'resources')]
+  // Search roots cover both layouts: extraResources places bridge files at
+  // {resourcesPath}/wechat-decrypt*; older builds shipped them inside app.asar
+  // under resources/, where Electron's patched fs still resolves them so
+  // copyRuntimeFile can extract them to userData before spawning.
+  const asarRoot = path.join(resourcesPath, 'app.asar')
+  const resourceRoots = [
+    resourcesPath,
+    path.join(resourcesPath, 'resources'),
+    path.join(resourcesPath, 'app.asar', 'resources'),
+    asarRoot,
+  ]
   const pythonOverride = env.DFH_WECHAT_DECRYPT_PYTHON?.trim()
   const scriptForced = Boolean(env.DFH_WECHAT_DECRYPT_SCRIPT?.trim() || pythonOverride)
 
