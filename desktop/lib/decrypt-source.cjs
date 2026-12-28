@@ -444,9 +444,20 @@ class DecryptSource {
       await this.handshake(child)
       const health = await this.request('/health')
       if (!health?.ok || health?.protocol !== 2) throw safeError('DECRYPT_PROTOCOL', '监听组件协议版本不匹配，请更新组件')
-      const accounts = await this.request('/accounts')
+      // WeChat 4.x creates db_storage asynchronously after first login; retry a
+      // few times so the user does not need to wait and try again manually.
+      let accounts
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (attempt > 0) {
+          this.log(`[bridge] 账号目录为空，${attempt * 3} 秒后重试（${attempt}/4）`)
+          await new Promise(resolve => setTimeout(resolve, 3000))
+          if (this.controller.signal.aborted) throw safeError('DECRYPT_CANCELLED', '解密监听已停止')
+        }
+        accounts = await this.request('/accounts')
+        if (accounts?.ok && Array.isArray(accounts.accounts) && accounts.accounts.length) break
+      }
       if (!accounts?.ok || !Array.isArray(accounts.accounts) || !accounts.accounts.length) {
-        throw safeError('DECRYPT_NO_ACCOUNT', '未找到微信聊天数据目录，请先登录微信')
+        throw safeError('DECRYPT_NO_ACCOUNT', '未找到微信聊天数据目录，请先登录微信并等待微信完成初始化后重试')
       }
       const wanted = this.env.DFH_WECHAT_ACCOUNT?.trim()
       const ranked = [...accounts.accounts].sort((a, b) => (Number(b.lastActive) || 0) - (Number(a.lastActive) || 0))

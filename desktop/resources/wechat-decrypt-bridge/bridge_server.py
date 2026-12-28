@@ -864,11 +864,37 @@ def _candidate_xwechat_roots() -> list[str]:
     if configured:
         roots.append(configured)
     documents = os.path.join(os.path.expanduser("~"), "Documents")
+    userprofile = os.path.expanduser("~")
+    localappdata = os.environ.get("LOCALAPPDATA") or ""
+    appdata = os.environ.get("APPDATA") or ""
     roots.extend([
         os.path.join(documents, "xwechat_files"),
-        os.path.join(os.environ.get("APPDATA") or "", "xwechat_files"),
-        os.path.join(os.environ.get("LOCALAPPDATA") or "", "xwechat_files"),
+        os.path.join(userprofile, "xwechat_files"),
+        os.path.join(appdata, "xwechat_files"),
+        os.path.join(localappdata, "xwechat_files"),
+        os.path.join(localappdata, "Tencent", "WeChat", "xwechat_files"),
+        os.path.join(localappdata, "Tencent", "Weixin", "xwechat_files"),
+        os.path.join(appdata, "Tencent", "WeChat", "xwechat_files"),
+        os.path.join(appdata, "Tencent", "Weixin", "xwechat_files"),
     ])
+    # Read WeChat's own registry settings for a user-customised data path.
+    for key_path, value_name in [
+        (r"Software\Tencent\WeChat", "FileSavePath"),
+        (r"Software\Tencent\WeChat", "FileDownloadPath"),
+        (r"Software\Tencent\WeChat", "UserDataSavePath"),
+        (r"Software\Tencent\Weixin", "FileSavePath"),
+        (r"Software\Tencent\Weixin", "UserDataSavePath"),
+    ]:
+        try:
+            if winreg:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+                    value, _ = winreg.QueryValueEx(key, value_name)
+                    if isinstance(value, str) and value.strip():
+                        v = value.strip()
+                        roots.append(v)
+                        roots.append(os.path.join(v, "xwechat_files"))
+        except (FileNotFoundError, OSError):
+            continue
     for install in _registry_install_paths():
         install_path = os.path.abspath(install)
         roots.extend([
@@ -910,7 +936,9 @@ def account_directories() -> list[dict]:
             continue
         for name in os.listdir(base4):
             directory = os.path.join(base4, name)
-            if os.path.isdir(os.path.join(directory, "db_storage")) and re.match(r"^wxid_[A-Za-z0-9_-]+", name):
+            # Accept any account folder that has db_storage, not just wxid_* names.
+            # Some account types (phone/email login) may use different folder names.
+            if os.path.isdir(os.path.join(directory, "db_storage")):
                 accounts.append({"id": hashlib.sha256(("4x:" + os.path.abspath(directory)).encode()).hexdigest(), "label": name,
                                  "directory": directory, "generation": "4x"})
     dedup: dict[str, dict] = {}
