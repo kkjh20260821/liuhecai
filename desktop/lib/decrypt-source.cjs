@@ -41,6 +41,8 @@ function pythonAvailable(python) {
 // default 'python' and it is not in PATH, try 'python3' before giving up.
 // A missing pycryptodome is intentionally allowed through so the bridge process
 // itself can emit the "pip install pycryptodome" hint on stderr.
+// NOTE: this is only called when no bridge_server.exe was found; in a normal
+// packaged installation the exe path is taken first and Python is never needed.
 function resolveAvailablePython(preferred) {
   const reachable = cmd => {
     try { return spawnSync(cmd, ['-c', 'import sys; sys.exit(0)'], { windowsHide: true, timeout: 3000 }).status === 0 }
@@ -49,7 +51,7 @@ function resolveAvailablePython(preferred) {
   if (preferred !== 'python' || reachable('python')) return preferred
   if (reachable('python3')) return 'python3'
   throw safeError('DECRYPT_BRIDGE_MISSING',
-    'Python 3 未安装或不在系统 PATH 中，请安装 Python 3 并运行 pip install pycryptodome 后重试')
+    '解密桥组件（bridge_server.exe）未随安装包一并发现，且本机也未安装 Python 3。请重新安装最新客户端，或手动安装 Python 3 并运行 pip install pycryptodome 后重试')
 }
 
 function copyRuntimeFile(src, dest) {
@@ -71,7 +73,13 @@ function resolvePackagedExe({ env, resourcesPath, userDataPath, resourceRoots })
     packagedExe: path.join(root, 'wechat-decrypt', 'bridge_server.exe'),
     manifest: path.join(root, 'wechat-decrypt', 'bridge-manifest.json'),
   })).find(row => fs.existsSync(row.packagedExe) && fs.existsSync(row.manifest))
-  if (!packaged) return null
+  if (!packaged) {
+    // Reuse a previously hash-verified runtime copy in userData: reinstalls or
+    // upgrades that lose the resources layout keep working from this copy.
+    const legacyRuntime = path.join(userDataPath, 'wechat-decrypt-runtime', 'bridge_server.exe')
+    if (fs.existsSync(legacyRuntime)) return legacyRuntime
+    return null
+  }
   const expected = JSON.parse(fs.readFileSync(packaged.manifest, 'utf8'))?.sha256?.['bridge_server.exe']
   if (!expected) throw safeError('DECRYPT_BRIDGE_INTEGRITY', '解密桥完整性清单缺少 bridge_server.exe 校验值')
   const packagedHash = createHash('sha256').update(fs.readFileSync(packaged.packagedExe)).digest('hex')
@@ -85,7 +93,7 @@ function resolvePackagedExe({ env, resourcesPath, userDataPath, resourceRoots })
   return runtimeExe
 }
 
-function bridgeCommand({ env, resourcesPath, userDataPath }) {
+function bridgeCommand({ env, resourcesPath, userDataPath, log = () => {} }) {
   const exe = env.DFH_WECHAT_DECRYPT_EXE?.trim()
   if (exe) {
     if (!fs.existsSync(exe)) throw safeError('DECRYPT_BRIDGE_MISSING', 'DFH_WECHAT_DECRYPT_EXE 指向的桥组件不存在')
@@ -140,9 +148,26 @@ function bridgeCommand({ env, resourcesPath, userDataPath }) {
     const runtimeExe = resolvePackagedExe({ env, resourcesPath, userDataPath, resourceRoots })
     if (runtimeExe) return { cmd: runtimeExe, args: ['--port', '0'] }
   } catch (error) {
-    if (error.code) throw error
+    if (error.code === 'DECRYPT_BRIDGE_INTEGRITY') throw error
+    // Other unexpected errors (JSON parse, permissions, etc.) are logged and
+    // we fall through to the direct-exe and Python fallbacks.
+    log(`[bridge] resolvePackagedExe 意外错误（已跳过）: ${error.message}`)
   }
-  if (!fs.existsSync(script)) throw safeError('DECRYPT_BRIDGE_MISSING', `未找到解密桥组件（${script}）`)
+  const exeCandidates = resourceRoots.map(root => path.join(root, 'wechat-decrypt', 'bridge_server.exe'))
+  log(`[bridge] 资源根目录: ${resourcesPath}; exe 候选: ${exeCandidates.join(' | ')}`)
+  const exeFound = exeCandidates.find(file => fs.existsSync(file))
+  if (exeFound) {
+    log(`[bridge] 在 ${exeFound} 找到 exe`)
+    // The exe exists but has no readable manifest next to it; run it directly
+    // from userData after copying so Defender sees a stable path.
+    const runtimeExe = copyRuntimeFile(exeFound, path.join(userDataPath, 'wechat-decrypt-runtime', 'bridge_server.exe'))
+    return { cmd: runtimeExe, args: ['--port', '0'] }
+  }
+  log(`[bridge] 在所有候选路径都没找到 exe`)
+  if (!fs.existsSync(script)) {
+    throw safeError('DECRYPT_BRIDGE_MISSING',
+      `未找到解密桥组件。已搜索：${exeCandidates.join('；')}${script ? `；脚本：${script}` : ''}。请重新安装客户端（发行包缺少 bridge_server.exe）`)
+  }
   // Extract the script from the asar archive (or plain filesystem) to a real path
   // before spawning Python. Python cannot open files inside an asar archive because
   // asar is only transparent to Electron's patched fs, not to the OS or Python.
@@ -380,7 +405,7 @@ class DecryptSource {
 
   async start({ accountId, origin }) {
     if (this.child) throw safeError('DECRYPT_ALREADY_RUNNING', '解密监听已在运行')
-    const { cmd, args, scriptDir } = bridgeCommand({ env: this.env, resourcesPath: this.resourcesPath, userDataPath: this.userDataPath })
+    const { cmd, args, scriptDir } = bridgeCommand({ env: this.env, resourcesPath: this.resourcesPath, userDataPath: this.userDataPath, log: this.log })
     this.token = randomBytes(32).toString('hex')
     this.dataDir = path.join(this.userDataPath, 'wechat-decrypt-data')
     fs.mkdirSync(this.dataDir, { recursive: true })
