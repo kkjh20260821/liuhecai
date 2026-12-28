@@ -12,6 +12,7 @@ const route = useRoute()
 const router = useRouter()
 const stage = ref('gate')
 const gateCode = ref('')
+const accountBound = ref(false)
 const login = ref('')
 const password = ref('')
 const showPassword = ref(false)
@@ -79,6 +80,8 @@ async function continueLogin() {
       const data = await read(signal => api.post('/api/auth/access', { accessCode: gateCode.value.trim() }, { signal }))
       if (!current()) return
       login.value = accessUsername(data)
+      accountBound.value = data.accountBound === true
+      gateCode.value = ''
       password.value = ''
       stage.value = 'account'
     } else {
@@ -117,11 +120,11 @@ async function resetGate() {
         <div v-if="mobileMode" class="mobile-login-intro"><small>{{ stage === 'gate' ? '欢迎回来' : '入口已验证' }}</small><h1>{{ stage === 'gate' ? '开始你的工作' : '登录业务账号' }}</h1><div>{{ stage === 'gate' ? '验证入口后，登录你的业务账号。' : '输入密码，继续处理你的业务。' }}</div></div>
         <template v-if="stage === 'gate'">
           <label v-if="mobileMode" class="mobile-login-label" for="access-code">入口验证</label>
-          <input id="access-code" v-model="gateCode" :aria-label="mobileMode ? '入口验证内容' : 'access'" autocomplete="one-time-code" autofocus :placeholder="mobileMode ? '请输入入口验证内容' : '请输入内容'" :disabled="busy" />
+          <input id="access-code" v-model="gateCode" type="password" :aria-label="mobileMode ? '入口验证内容' : 'access'" autocomplete="one-time-code" autofocus :placeholder="mobileMode ? '请输入入口验证内容' : '请输入内容'" :disabled="busy" />
         </template>
         <template v-else>
           <label v-if="mobileMode" class="mobile-login-label" for="login-account">业务账号</label>
-          <input id="login-account" v-model="login" aria-label="账号" autocomplete="username" :disabled="busy" />
+          <input id="login-account" v-model="login" aria-label="账号" :readonly="accountBound" autocomplete="username" :disabled="busy" />
           <label v-if="mobileMode" class="mobile-login-label password-label" for="login-password">登录密码</label>
           <div class="password-shell"><input id="login-password" v-model="password" :type="showPassword ? 'text' : 'password'" aria-label="密码" autocomplete="current-password" placeholder="请输入密码" :disabled="busy" /><button type="button" aria-label="显示或隐藏密码" :aria-pressed="showPassword" :disabled="busy" @click="showPassword = !showPassword">◉</button></div>
         </template>

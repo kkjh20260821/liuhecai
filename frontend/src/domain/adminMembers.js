@@ -1,10 +1,11 @@
+import { checkedEntryCode } from './memberEntryCode.js'
 export const adminMemberFilters = Object.freeze([
   { key: 'all', name: '全部会员' }, { key: 'paid', name: '付费会员' },
   { key: 'trial', name: '试用中' }, { key: 'online', name: '当前在线' },
   { key: 'expired', name: '已过期' }, { key: 'disabled', name: '禁止登录' },
   { key: 'locked', name: '登录锁定' }
 ])
-export const adminMemberActions = Object.freeze(['displayName', 'status', 'forceLogout', 'unlock', 'password', 'extendExpiry', 'extendAllExpiry', 'membership', 'accountWalletRecharge', 'accountWalletDebit'])
+export const adminMemberActions = Object.freeze(['displayName', 'status', 'forceLogout', 'unlock', 'password', 'entryCode', 'extendExpiry', 'extendAllExpiry', 'membership', 'accountWalletRecharge', 'accountWalletDebit'])
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const invalid = () => new Error('会员资料格式不完整，请刷新重试')
 const string = value => typeof value === 'string' ? value : ''
@@ -41,6 +42,7 @@ export function normalizeAdminMembers(payload) {
     for (const key of ['activeSessions', 'failedLoginCount', 'periodRecordedOrders', 'periodExportedOrders', 'totalChildren', 'planRankingLimit', 'effectiveRankingLimit', 'temporaryRankingLimit', 'walletVersion', 'membershipRevision']) result[key] = count(row[key])
     for (const key of ['walletBalance', 'totalRecharge']) result[key] = nullableNumber(row[key])
     result.online = typeof row.online === 'boolean' ? row.online : null
+    result.entryCodeConfigured = row.entryCodeConfigured === true
     result.periodUsageComplete = row.periodUsageComplete === true
     return result
   })
@@ -109,7 +111,7 @@ export function createAdminMemberMutation(action, member, draft, requestId) {
   if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(requestId)) throw new Error('操作标识无效，请重新打开表单')
   if (action !== 'extendAllExpiry' && (!member || !identifier(member.userId) || !Number.isSafeInteger(member.revision) || member.revision < 0)) throw new Error('会员版本无效，请刷新资料')
   const body = { ...(action !== 'extendAllExpiry' ? { revision: member.revision } : {}), requestId }
-  const suffix = { displayName: 'display-name', status: 'status', forceLogout: 'force-logout', unlock: 'unlock', password: 'password', extendExpiry: 'extend-expiry', extendAllExpiry: 'extend-all-expiry' }[action]
+  const suffix = { displayName: 'display-name', status: 'status', forceLogout: 'force-logout', unlock: 'unlock', password: 'password', entryCode: 'entry-code', extendExpiry: 'extend-expiry', extendAllExpiry: 'extend-all-expiry' }[action]
   if (!suffix) throw new Error('该操作请使用专用钱包或套餐请求')
   if (action === 'displayName') {
     const value = string(draft.displayName).trim()
@@ -120,6 +122,9 @@ export function createAdminMemberMutation(action, member, draft, requestId) {
     const reason = string(draft.reason).trim()
     if (!reason || reason.length > 200) throw new Error('请填写 1 至 200 字的操作原因')
     body.status = draft.status; body.reason = reason
+  } else if (action === 'entryCode') {
+    body.restoreShared = draft.restoreShared === true
+    if (!body.restoreShared) body.entryCode = checkedEntryCode(draft.entryCode, draft.confirmEntryCode)
   } else if (action === 'password') {
     const value = string(draft.newPassword)
     if ([...value].length < 6 || new TextEncoder().encode(value).length > 72) throw new Error('新密码至少 6 个字符，且不能超过 72 个 UTF-8 字节')
@@ -129,7 +134,7 @@ export function createAdminMemberMutation(action, member, draft, requestId) {
     if (typeof draft.days !== 'number' || !Number.isInteger(draft.days) || draft.days < 1 || draft.days > 3650) throw new Error('延长天数必须是 1 至 3650 的整数')
     body.days = draft.days
   }
-  return Object.freeze({ action, path: action === 'extendAllExpiry' ? `/api/admin/members/${suffix}` : `/api/admin/members/${encodeURIComponent(member.userId)}/${suffix}`, method: ['displayName', 'status', 'password'].includes(action) ? 'PUT' : 'POST', body: Object.freeze(body), requestId })
+  return Object.freeze({ action, path: action === 'extendAllExpiry' ? `/api/admin/members/${suffix}` : `/api/admin/members/${encodeURIComponent(member.userId)}/${suffix}`, method: ['displayName', 'status', 'password', 'entryCode'].includes(action) ? 'PUT' : 'POST', body: Object.freeze(body), requestId })
 }
 
 /** Build the immutable, replay-safe administrator wallet mutation. */

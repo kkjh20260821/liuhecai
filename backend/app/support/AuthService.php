@@ -52,18 +52,35 @@ final class AuthService
         if($accountId!==null){$row['kind']='login';$row['accountId']=$accountId;}
         $s['authAttempts'][$key]=$row;
     }
-    public function access(string $code,string $ip): array
+    public function access(string $code,string $ip,?string $host=null): array
     {
+        $key=self::attemptKey('gate',$ip);
+        $shared=hash_equals(MemberEntryCode::shared(),$code);
+        $digest=$salt=null;
+        if(!$shared && $code!=='' && strlen($code)<=72){
+            // Keep the slow lookup outside the store lock; recheck the rate limit and binding inside.
+            $snapshot=$this->store->read();
+            if($blocked=self::limited($snapshot,$key))return $blocked;
+            $salt=$snapshot['memberEntrySalt']??null;
+            if($salt!==null)$digest=MemberEntryCode::derive($code,$salt);
+            unset($snapshot);
+        }
         $result=[];
-        $this->store->update(function(array $s)use($code,$ip,&$result){
-            self::migrate($s);$key=self::attemptKey('gate',$ip);
+        $this->store->update(function(array $s)use($key,$shared,$salt,$digest,$host,&$result){
+            self::migrate($s);
             if($result=self::limited($s,$key))return $s;
-            if(!hash_equals(getenv('DEMO_ACCESS_CODE')?:'local-demo-gate',$code)){
+            $binding=$host===null?null:DomainRouting::binding($s,$host);
+            $owner=$digest!==null && ($s['memberEntrySalt']??null)===$salt?MemberEntryCode::owner($s,$digest):null;
+            $member=$owner!==null?AccountDirectory::find($s,$owner):null;
+            if(!$shared && (!$member || ($member['status']??'ACTIVE')!=='ACTIVE')){
                 self::failedAttempt($s,$key);$result=self::failure(401,'ACCESS_DENIED','入口口令错误');return $s;
             }
+            if($member)DomainRouting::assertAccount($s,$binding,$member);
             unset($s['authAttempts'][$key]);$token=bin2hex(random_bytes(32));
-            $s['gateSessions'][self::key($token)]=time()+600;
-            $result=self::success(['accepted'=>true,'username'=>self::identity($s)['login']],[self::cookie('dfh_gate',$token,600)]);return $s;
+            $s['gateSessions'][self::key($token)]=$shared?time()+600:[
+                'expiresAt'=>time()+600,'accountId'=>$owner,'revision'=>MemberEntryCode::revision($s,$owner)];
+            $default=$binding['username']??self::identity($s)['login'];
+            $result=self::success(['accepted'=>true,'username'=>$member['login']??$default,'accountBound'=>!$shared],[self::cookie('dfh_gate',$token,600)]);return $s;
         });
         return $result;
     }
@@ -96,13 +113,15 @@ final class AuthService
         $remember=$remembered||($input['remember']??false)===true;$result=[];
         $this->store->update(function(array $s)use($login,$password,$gate,$rememberToken,$ip,$userAgent,$remembered,$remember,&$result){
             self::migrate($s);$gateKey=self::key($gate);
-            if($gate===''||($s['gateSessions'][$gateKey]??0)<=time()){
+            $ticket=$s['gateSessions'][$gateKey]??null;
+            $expires=is_array($ticket)?($ticket['expiresAt']??0):$ticket;
+            if($gate===''||!is_int($expires)||$expires<=time()){
                 $result=self::failure(403,'GATE_REQUIRED','入口验证已失效，请重新验证');return $s;
             }
             $attempt=self::attemptKey('login',$ip,$login);
             if($result=self::limited($s,$attempt))return $s;
             $identity=AccountDirectory::byLogin($s,$login);$grant=$s['rememberedSessions'][self::key($rememberToken)]??null;
-            $valid=$identity!==null&&($identity['status']??'ACTIVE')==='ACTIVE'&&($remembered?($grant&&hash_equals($grant['login'],$login)&&($grant['identityVersion']??1)===$identity['version']):self::passwordMatches($identity,$password));
+            $valid=$identity!==null&&MemberEntryCode::permits($s,$ticket,$identity['id'])&&($identity['status']??'ACTIVE')==='ACTIVE'&&($remembered?($grant&&hash_equals($grant['login'],$login)&&($grant['identityVersion']??1)===$identity['version']):self::passwordMatches($identity,$password));
             if(!$valid){
                 self::failedAttempt($s,$attempt,$identity['id']??null);
                 $result=self::failure(401,$remembered?'AUTH_REMEMBERED_EXPIRED':'AUTH_INVALID',$remembered?'账号记忆已失效，请输入密码':'账号或密码错误');
@@ -221,6 +240,44 @@ final class AuthService
             $result=self::failure(404,'DEVICE_NOT_FOUND','设备不存在或会话已失效');return $s;
         });return $result;
     }
+    public function entryCode(string $token,?array $input,string $ip): array
+    {
+        if($input===null){
+            $s=$this->store->read();$session=self::find($s,$token);
+            if(!$session)return self::failure(401,'AUTH_REQUIRED','请先登录');
+            $id=$session['accountId']??'demo-account';
+            return self::success(['configured'=>MemberEntryCode::configured($s,$id),'revision'=>MemberEntryCode::revision($s,$id)]);
+        }
+        $result=[];
+        $this->store->update(function(array $s)use($token,$input,$ip,&$result){
+            self::migrate($s);$session=self::find($s,$token);
+            if(!$session){$result=self::failure(401,'AUTH_REQUIRED','请先登录');return $s;}
+            $id=$session['accountId']??'demo-account';$account=AccountDirectory::find($s,$id);
+            $attempt=self::attemptKey('password',$ip,$session['login']);
+            if($result=self::limited($s,$attempt))return $s;
+            if(array_diff(array_keys($input),['currentPassword','entryCode','revision']) || !is_int($input['revision']??null)
+                || !is_string($input['currentPassword']??null) || strlen($input['currentPassword'])>1024){
+                $result=self::failure(422,'VALIDATION','入口口令设置参数无效');return $s;
+            }
+            if(!self::passwordMatches($account,$input['currentPassword'])){
+                self::failedAttempt($s,$attempt);$result=self::failure(422,'CURRENT_PASSWORD_INVALID','当前登录密码不正确');return $s;
+            }
+            if($input['revision']!==MemberEntryCode::revision($s,$id)){
+                $result=self::failure(409,'ENTRY_CODE_CHANGED','入口口令已变更，请关闭后重新打开');return $s;
+            }
+            $code=MemberEntryCode::validate($input['entryCode']??null);
+            if(hash_equals($input['currentPassword'],$code))throw new \InvalidArgumentException('入口口令须与登录密码不同');
+            MemberEntryCode::change($s,$id,$code);
+            $account['revision']=($account['revision']??1)+1;
+            $account['updatedAt']=self::timeString(time());AccountDirectory::save($s,$account);
+            unset($s['authAttempts'][$attempt]);
+            $s['auditEvents'][]=['action'=>'ENTRY_CODE_CHANGED','accountId'=>$id,'createdAt'=>self::timeString(time())];
+            if($this->store instanceof MySqlStore&&$this->store->normalizedBillingReady())(new NormalizedBillingRepository($this->store))->mirrorAccounts($s);
+            $result=self::success(['configured'=>true,'revision'=>MemberEntryCode::revision($s,$id)]);return $s;
+        });
+        return $result;
+    }
+
     public function changePassword(string $token,array $input,string $ip): array
     {
         if(!$this->session($token))return self::failure(401,'AUTH_REQUIRED','请先登录');

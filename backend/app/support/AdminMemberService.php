@@ -8,7 +8,7 @@ final class AdminMemberService
 
     public static function capabilities(): array
     {
-        return ['displayName'=>true,'status'=>true,'forceLogout'=>true,'unlock'=>true,'password'=>true,'extendExpiry'=>true,
+        return ['displayName'=>true,'status'=>true,'forceLogout'=>true,'unlock'=>true,'password'=>true,'entryCode'=>true,'extendExpiry'=>true,
             'extendAllExpiry'=>true,'membership'=>true,'accountWalletRecharge'=>true,'accountWalletDebit'=>true,'temporaryRankingLimit'=>false,'wallet'=>true,'rewardRate'=>false];
     }
 
@@ -76,7 +76,7 @@ final class AdminMemberService
         }}
         $expiry=self::stamp($account['expiresAt']??null);$membership=$expiry!==null&&$expiry<=$now?'EXPIRED':($account['membershipStatus']??'DEMO');
         $wallet=$state['walletBalances'][$id]??null;
-        return ['userId'=>$id,'account'=>$account['login'],'displayName'=>$account['displayName']??$account['login'],'remark'=>$account['remark']??'',
+        return ['userId'=>$id,'entryCodeConfigured'=>MemberEntryCode::configured($state,$id),'account'=>$account['login'],'displayName'=>$account['displayName']??$account['login'],'remark'=>$account['remark']??'',
             'parentAccount'=>$parent['login']??null,'planCode'=>$account['planCode']??null,'planName'=>$account['planName']??null,
             'membershipStatus'=>$membership,'accountStatus'=>($account['status']??'ACTIVE')==='ACTIVE'?'ENABLED':'DISABLED',
             'online'=>$active>0,'activeSessions'=>$active,'failedLoginCount'=>$failures,'lockedUntil'=>$locked===null?null:gmdate(DATE_ATOM,$locked),
@@ -132,7 +132,7 @@ final class AdminMemberService
 
     private static function input(string $operation,array $input,string $header): array
     {
-        $fields=match($operation){'display-name'=>['displayName'],'status'=>['status','reason'],'password'=>['newPassword'],
+        $fields=match($operation){'display-name'=>['displayName'],'status'=>['status','reason'],'password'=>['newPassword'],'entry-code'=>['entryCode','restoreShared'],
             'force-logout','unlock'=>[],'extend-expiry','extend-all-expiry'=>['days'],default=>throw new \InvalidArgumentException('会员操作无效')};
         if(array_diff(array_keys($input),array_merge($fields,['revision','requestId'])))throw new \InvalidArgumentException('会员修改字段无效');
         $requestId=$input['requestId']??$header;
@@ -151,6 +151,13 @@ final class AdminMemberService
             if(!in_array($data['status'],['ENABLED','DISABLED'],true)||!is_string($data['reason'])||!mb_check_encoding($data['reason'],'UTF-8'))throw new \InvalidArgumentException('账号状态或原因无效');
             $data['reason']=trim($data['reason']);if($data['reason']===''||mb_strlen($data['reason'])>200)throw new \InvalidArgumentException('状态原因须为1至200字');
         }
+        if($operation==='entry-code'){
+            if(!is_bool($data['restoreShared']??false))throw new \InvalidArgumentException('恢复公共入口选项无效');
+            $data['restoreShared']??=false;
+            if($data['restoreShared']){
+                if($data['entryCode']!==null)throw new \InvalidArgumentException('恢复公共入口时请勿填写口令');
+            }else $data['entryCode']=MemberEntryCode::validate($data['entryCode']);
+        }
         if($operation==='password'&&(!is_string($data['newPassword'])||!mb_check_encoding($data['newPassword'],'UTF-8')||mb_strlen($data['newPassword'])<6||strlen($data['newPassword'])>72||str_contains($data['newPassword'],"\0")))throw new \InvalidArgumentException('密码至少6个字符，UTF-8长度最多72字节');
         if(str_starts_with($operation,'extend-')&&(!is_int($data['days'])||$data['days']<1||$data['days']>3650))throw new \InvalidArgumentException('延长天数须为1至3650的整数');
         return $data;
@@ -165,11 +172,12 @@ final class AdminMemberService
         $data=self::input($operation,$input,$header);$result=[];$bulk=$operation==='extend-all-expiry';
         if(($bulk&&$id!==null)||(!$bulk&&($id===null||!preg_match('/^[A-Za-z0-9_-]{1,100}$/D',$id))))throw new \InvalidArgumentException('会员编号无效');
         $this->store->update(function(array $state)use($token,$id,$operation,$data,$bulk,&$result){
-            $actor=self::actor($state,$token);$safe=$data;unset($safe['newPassword']);
+            $actor=self::actor($state,$token);$safe=$data;unset($safe['newPassword'],$safe['entryCode']);
+            $secret=$data['newPassword']??$data['entryCode']??null;
             $hash=hash('sha256',json_encode([$operation,$id,$safe],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
             $key=hash('sha256',$actor['login'].'|'.$data['requestId']);$receipt=$state['adminMemberReceipts'][$key]??null;
             if($receipt){
-                if(!hash_equals($receipt['hash'],$hash)||($operation==='password'&&!password_verify($data['newPassword'],$receipt['passwordProof']??'')))throw new AccountException('IDEMPOTENCY_CONFLICT','相同请求编号的内容不同');
+                if(!hash_equals($receipt['hash'],$hash)||($secret!==null&&!password_verify($secret,$receipt['passwordProof']??'')))throw new AccountException('IDEMPOTENCY_CONFLICT','相同请求编号的内容不同');
                 foreach($receipt['targetIds'] as $targetId)self::target($state,$actor,$targetId);
                 $result=$receipt['response'];$result['replayed']=true;return $state;
             }
@@ -177,7 +185,7 @@ final class AdminMemberService
             if($bulk){foreach(AccountDirectory::all($state) as $account)if(self::visible($actor,$account))$targets[]=$account;}
             else{$target=self::target($state,$actor,$id);if(($target['revision']??1)!==$data['revision'])throw new AccountException('ACCOUNT_CHANGED','会员资料已变化，请刷新后重试');$targets[]=$target;}
             $now=time();$changed=[];$skipped=[];$revoked=0;$cleared=0;$proof=null;
-            if($operation==='password')$proof=password_hash($data['newPassword'],PASSWORD_BCRYPT);
+            if($secret!==null)$proof=password_hash($secret,PASSWORD_BCRYPT);
             foreach($targets as $account){
                 $before=self::safeAccount($account);$targetId=$account['id'];
                 if(str_starts_with($operation,'extend-')){
@@ -188,6 +196,9 @@ final class AdminMemberService
                 }elseif($operation==='display-name')$account['displayName']=$data['displayName'];
                 elseif($operation==='status')$account['status']=$data['status']==='ENABLED'?'ACTIVE':'DISABLED';
                 elseif($operation==='password'){$account['passwordHash']=$proof;$account['passwordChangedAt']=gmdate(DATE_ATOM,$now);}
+                elseif($operation==='entry-code'){
+                    MemberEntryCode::change($state,$targetId,$data['entryCode']);
+                }
                 elseif($operation==='unlock'){
                     foreach($state['authAttempts']??[] as $attemptKey=>$attempt)if(($attempt['kind']??null)==='login'&&($attempt['accountId']??null)===$targetId){unset($state['authAttempts'][$attemptKey]);$cleared++;}
                 }
