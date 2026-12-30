@@ -415,6 +415,9 @@ final class ApiController
         if(!in_array($type,['NORMAL','ADMIN_REPLENISHMENT'],true))throw new \InvalidArgumentException('业务员类型无效');
         $row=['name'=>$name,'shortName'=>mb_substr($name,0,2),'accountType'=>$type,'shareRate'=>$type==='NORMAL'?PlayConfig::decimal($data['shareRate']??null,3,100,true,'占成'):null];
         foreach(['wechatName'=>128,'wechatId'=>128,'remark'=>500] as $key=>$max){$row[$key]=trim((string)($data[$key]??''));if(mb_strlen($row[$key])>$max)throw new \InvalidArgumentException('资料字段过长');}
+        $gid=trim((string)($data['wechatGroupId']??''));
+        if($gid!==''&&!preg_match('/^[A-Za-z0-9_.@-]{3,64}@chatroom$/D',$gid))throw new \InvalidArgumentException('微信群 ID 格式无效（须以 @chatroom 结尾）');
+        $row['wechatGroupId']=$gid;
         foreach(['rebateEnabled','recordSelfMessage'] as $key){if(isset($data[$key])&&!is_bool($data[$key]))throw new \InvalidArgumentException('开关字段无效');$row[$key]=$data[$key]??true;}
         $row['rules']=PlayConfig::rules($data['rules']??[]);
         $row['playConfigs']=isset($data['playConfigs'])?PlayConfig::normalize($data['playConfigs']):PlayConfig::rows($data);

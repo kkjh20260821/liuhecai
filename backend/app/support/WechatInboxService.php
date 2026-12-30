@@ -258,7 +258,11 @@ final class WechatInboxService
                 if (self::screenGroup($id)) throw new \InvalidArgumentException('历史来源不能监听');
                 $key=ParserRuleConfig::digest([$wx,$id]);
                 $old=$state['wechatGroups'][$key]??[];
-                if (!$old && !self::matchingPeople($state,$name)) continue;
+                // Accept the room when it maps to an active salesperson either by
+                // group_name or by a preconfigured wechatGroupId. The hook channel
+                // may deliver placeholder or empty names before the protocol
+                // service resolves them; the group_id binding keeps the room alive.
+                if (!$old && !self::matchingPeople($state,$name) && !self::matchingPeopleByGroupId($state,$id)) continue;
                 $state['wechatGroups'][$key]=['wx_account'=>$wx,'group_id'=>$id,'group_name'=>$name,'observed'=>true,
                     'mode'=>'enabled','source'=>$source]+$old;
             }
@@ -306,16 +310,13 @@ final class WechatInboxService
                     throw new QuickParseException('群匹配或设置已变化，请刷新','WECHAT_BINDING_CHANGED',409);
                 }
                 $effectiveLottery=$hasLottery?$lotteryCode:($watch['lotteryCode']??null);
-                // In all-group mode, groups without a market binding are skipped
-                // instead of failing the whole batch: the operator's next step is
-                // precisely to give those groups a lottery code.
-                if ($auto===true && $effectiveLottery===null) {
-                    if (!$all) throw new QuickParseException('请先为该群选择澳门、香港或港澳混合。若客户端没有「彩种归属」，请在网页版「收件审核」选择管理微信账号，设置该群彩种后刷新匹配。','WECHAT_LOTTERY_REQUIRED',422);
-                    continue;
-                }
+                // If automatic recording is enabled without an explicit market,
+                // use Macau as the default and persist that binding. An explicit
+                // empty selection still clears the binding until the next enable.
+                if ($auto===true && $effectiveLottery===null) $effectiveLottery='MACAU';
                 $next=$watch;
                 if ($mode!==null) $next['mode']=$mode;
-                if ($hasLottery) $next['lotteryCode']=$lotteryCode;
+                if ($hasLottery || ($auto===true && ($watch['lotteryCode']??null)===null)) $next['lotteryCode']=$effectiveLottery;
                 if ($hasPlay) $next['fallbackPlayCode']=$play;
                 // Never apply a changed default to messages from the old generation.
                 if ($next['lotteryCode']!==$watch['lotteryCode'] || $next['fallbackPlayCode']!==$watch['fallbackPlayCode']) {
@@ -738,6 +739,18 @@ final class WechatInboxService
     {
         return array_values(array_filter($state['salespersons'],
             fn($person) => self::activePerson($person) && trim($person['name'] ?? '') === $groupName));
+    }
+
+    /**
+     * Find active salespersons whose pre-configured wechatGroupId matches the
+     * incoming chatroom ID. Used by discover() so a hook-channel room whose
+     * group name cannot be resolved (no protocol service, placeholder name) is
+     * still accepted when the administrator has bound the salesperson explicitly.
+     */
+    private static function matchingPeopleByGroupId(array $state, string $groupId): array
+    {
+        return array_values(array_filter($state['salespersons'],
+            fn($person) => self::activePerson($person) && trim($person['wechatGroupId'] ?? '') === $groupId));
     }
 
     private static function bindingKey(string $wx, string $group, string $sender): string

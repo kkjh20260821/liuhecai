@@ -40,15 +40,33 @@ final class WechatWatch
             $ids=$rooms[$name]??[];
             $status=$names[$name]>1 || count($ids)>1 ? 'ambiguous' : ($ids ? 'matched' : 'waiting');
             $room=$status==='matched' ? $ids[0] : null;
+            $effectiveName=$name;
+            // Explicit binding path: when no room carries the salesperson's name,
+            // match the room by the salesperson's preconfigured wechatGroupId.
+            // The watch then adopts that room's real WeChat group name so ingest
+            // messages keep matching (group_name equality is checked at binding).
+            if ($status==='waiting') {
+                $gid=trim((string)($p['wechatGroupId']??''));
+                if ($gid!=='') {
+                    $gKey=ParserRuleConfig::digest([$wx,$gid]);
+                    $entry=$state['wechatGroups'][$gKey]??null;
+                    if (is_array($entry) && !empty($entry['observed']) && !empty($entry['group_id'])) {
+                        $room=$entry['group_id'];
+                        $status='matched';
+                        $effectiveName=(string)($entry['group_name']??'');
+                        if ($effectiveName==='') $effectiveName=$name;
+                    }
+                }
+            }
             $old=$state['wechatWatches'][$key]??null;
-            $watch=['wx_account'=>$wx,'salespersonId'=>$id,'group_name'=>$name,'group_id'=>$room,'matchStatus'=>$status]
+            $watch=['wx_account'=>$wx,'salespersonId'=>$id,'group_name'=>$effectiveName,'group_id'=>$room,'matchStatus'=>$status]
                 + ($old??[]) + ['lotteryCode'=>null,'fallbackPlayCode'=>null,'mode'=>'enabled','startedAt'=>null,'revision'=>0,'generation'=>null,'autoSince'=>null,'autoSubmit'=>false];
             if (!in_array($watch['lotteryCode']??null,['MACAU','HONGKONG','MIXED'],true)) $watch['lotteryCode']=null;
             // Old installations may have auto-submit enabled without a market binding.
             // Keep their messages reviewable, but never continue blind Macau defaults.
             $unboundAuto=($watch['lotteryCode']===null && !empty($watch['autoSubmit']));
             if ($unboundAuto) { $watch['autoSubmit']=false; $watch['autoSince']=null; }
-            $renamed=$old && $old['group_name']!==$name;
+            $renamed=$old && $old['group_name']!==$effectiveName;
             if (!$old || $renamed || $old['group_id']!==$room || $old['matchStatus']!==$status || $unboundAuto) {
                 if ($renamed || ($old && $old['group_id']!==null)) $watch['startedAt']=time();
                 if(!$old || $renamed || $old['group_id']!==$room || $old['matchStatus']!==$status)$watch['fallbackPlayCode']=null;

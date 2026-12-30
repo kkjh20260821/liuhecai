@@ -11,7 +11,7 @@ const props = defineProps({ manager: Boolean })
 const route = useRoute(), router = useRouter()
 const editing = computed(() => Boolean(route.query.edit))
 const isManager = computed(() => props.manager || route.path.includes('manager-replenishment'))
-const profile = reactive({ name:'',accountType:'NORMAL',shareRate:'',wechatName:'',wechatId:'',remark:'',rebateEnabled:true,recordSelfMessage:true })
+const profile = reactive({ name:'',accountType:'NORMAL',shareRate:'',wechatName:'',wechatId:'',wechatGroupId:'',remark:'',rebateEnabled:true,recordSelfMessage:true })
 const configs = ref(configRows()), rules = ref([])
 const expectedUpdatedAt = ref(''), saving = ref(false), loading = ref(true), error = ref(''), notice = ref(''), fillRebate = ref('')
 const clearTemplateOpen = ref(false), deleteOpen = ref(false), deleting = ref(false)
@@ -22,7 +22,7 @@ const valid = own => !disposed && own === generation
 const variantHint = (code, variant) => variant !== 'B' ? '' : code.includes('WEI') ? '0尾' : code === 'PING_TE_XIAO' ? '本命肖' : code === 'SAN_ZHONG_ER' ? '全中赔率' : ''
 async function load() {
   const own=++generation; loading.value=true; ready.value=false; templateBusy.value=false; saving.value=false; deleting.value=false; clearTemplateOpen.value=false; deleteOpen.value=false; error.value='';notice.value=''
-  Object.assign(profile,{name:'',accountType:'NORMAL',shareRate:'',wechatName:'',wechatId:'',remark:'',rebateEnabled:true,recordSelfMessage:true})
+  Object.assign(profile,{name:'',accountType:'NORMAL',shareRate:'',wechatName:'',wechatId:'',wechatGroupId:'',remark:'',rebateEnabled:true,recordSelfMessage:true})
   configs.value=configRows(); rules.value=[{enabled:false,sourceText:'各',replacementText:'各数',localExclusions:'数,肖,号,组,尾',wholeSkipTerms:''}]
   expectedUpdatedAt.value=''
   try {
@@ -61,7 +61,7 @@ async function save(){
     const playConfigs=flattenConfig(configs.value)
     if(isManager.value)await api.put('/api/salespersons/manager-replenishment/current',{wechatName:profile.wechatName,wechatId:profile.wechatId,playConfigs})
     else{
-      const payload={name:profile.name,accountType:profile.accountType,shareRate:profile.accountType==='NORMAL'?profile.shareRate:null,rebateEnabled:profile.rebateEnabled,recordSelfMessage:profile.recordSelfMessage,wechatName:profile.wechatName,wechatId:profile.wechatId,remark:profile.remark,rules:rules.value,playConfigs}
+      const payload={name:profile.name,accountType:profile.accountType,shareRate:profile.accountType==='NORMAL'?profile.shareRate:null,rebateEnabled:profile.rebateEnabled,recordSelfMessage:profile.recordSelfMessage,wechatName:profile.wechatName,wechatId:profile.wechatId,wechatGroupId:profile.wechatGroupId,remark:profile.remark,rules:rules.value,playConfigs}
       if(editing.value){if(!expectedUpdatedAt.value)throw new Error('资料版本缺失，请重新加载');await api.put(`/api/salespersons/${encodeURIComponent(route.query.edit)}`,{...payload,expectedUpdatedAt:expectedUpdatedAt.value})}
       else await api.post('/api/salespersons',payload)
     }
@@ -98,6 +98,7 @@ onUnmounted(()=>{disposed=true;generation++})
             </template>
             <label class="field-label"><span>微信名字（可选）</span><input v-model="profile.wechatName" maxlength="128" placeholder="填写微信联系人或群聊名称" /><small>用于 Android 全自动模式</small></label>
             <label class="field-label"><span>微信ID（可选）</span><input v-model="profile.wechatId" maxlength="128" placeholder="填写微信wxid，如 wxid_x92023dsgfs12" /><small>用于 Windows 全自动模式</small></label>
+            <label v-if="!isManager" class="field-label"><span>微信群ID（可选）</span><input v-model="profile.wechatGroupId" maxlength="64" placeholder="如 12345678901234567@chatroom" /><small>Hook 通道：群名与业务员姓名不一致时，填入群 ID 直接绑定，格式以 @chatroom 结尾</small></label>
             <label v-if="!isManager" class="self-message"><span><input v-model="profile.recordSelfMessage" type="checkbox" />允许录入自己的微信消息</span><small>开启后，可录入该业务员自己发送的微信消息；默认开启。</small></label>
           </div>
           <label v-if="!isManager" class="field-label remark-field"><span>备注信息（可选）</span><textarea v-model="profile.remark" maxlength="500" placeholder="输入关于此业务员的备注信息..."></textarea><small>可填写该业务员的相关备注信息，如联系方式、工作安排等。</small></label>

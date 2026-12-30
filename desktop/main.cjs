@@ -33,8 +33,9 @@ async function isWechatRunning() {
     return tasklistHasWechat(alternate.stdout)
   } catch { return false }
 }
-async function ensureWechatProcess() {
-  if (!['decrypt','hook'].includes(wechatChannel)) return { state: 'not-required' }
+async function ensureWechatProcess(channelOverride) {
+  const channel = channelOverride || wechatChannel
+  if (!['decrypt','hook'].includes(channel)) return { state: 'not-required' }
   let wechatPath
   try {
     wechatPath = detectWechatPath({ env: process.env })
@@ -60,6 +61,7 @@ let settingsWindow = null
 let settings = { serverUrl: '', wechatDataDir: '' }
 let businessSession = null
 let manager = null
+let hookGoService = null   // WxAutoService used for group-name lookups in hook mode
 let tray = null
 let quitting = false
 
@@ -189,7 +191,17 @@ function wechatStatus() { return manager?.view ?? {...idle(wechatChannel),config
 async function stopWechat() {
   const old = manager
   manager=null
+  if (old?.source && typeof old.source._bindingViewUnsubscribe === 'function') {
+    old.source._bindingViewUnsubscribe()
+    old.source._bindingViewUnsubscribe = null
+  }
   await old?.stop()
+  // Stop the companion go-service started for hook mode group-name lookups
+  const oldGoService = hookGoService
+  hookGoService = null
+  if (oldGoService) {
+    try { await oldGoService.stop() } catch { /* best-effort */ }
+  }
 }
 function showMain() {
   if (!mainWindow) return showSettings()
@@ -231,6 +243,58 @@ for (const action of ['status','start','stop','pause','resume']) {
       await stopWechat()
       await ensureWechatProcess()
       if(!isMain(event)) throw Error('窗口已切换')
+      // 全自动（方案3 本机监听）：前端传 mode:'hook' + wxid 时，直接走 hook 注入通道，
+      // 复现 3.0.83 的 injector.exe + simple_dll.dll + 127.0.0.1:5002 回调机制。
+      const hookMode = payload?.mode === 'hook'
+      const wxidOverride = typeof payload?.wxid === 'string' ? payload.wxid.trim() : ''
+      if (hookMode) {
+        await ensureWechatProcess('hook')
+        const hookEnv = {
+          ...process.env,
+          DFH_WECHAT_PROVIDER: 'hook',
+          ...(wxidOverride ? { DFH_WECHAT_ACCOUNT: wxidOverride } : {}),
+        }
+        // 尝试拉起 go-service（chatbot_server + Redis），仅用于 hook 模式的群名解析。
+        // 失败时降级：消息进 holdback，90s 后以占位群名重试（群名匹配成功率降低）。
+        const sendHookLog = msg => {
+          console.log(msg)
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:wechat:hook-log', msg)
+        }
+        try {
+          const goService = new WxAutoService({
+            appPath: app.getAppPath(),
+            resourcesPath: app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '..', 'analysis/3.0.76-wechat/app/resources'),
+            userDataPath: app.getPath('userData'),
+          })
+          await goService.start()
+          hookGoService = goService
+          hookEnv.DFH_WXAUTO_REQUEST_KEY = goService.requestKey
+          hookEnv.DFH_WXAUTO_PORT = String(goService.port || 8062)
+          sendHookLog('✅ 协议服务已启动（端口 ' + (goService.port || 8062) + '），群名解析可用')
+        } catch (err) {
+          sendHookLog('⚠️ 协议服务未启动（' + (err.message || err.code) + '）；群名将在 90s 后降级为占位名，可能匹配失败')
+        }
+        const hookSource = new HookSource({
+          env: hookEnv,
+          resourcesPath: process.resourcesPath,
+          userDataPath: app.getPath('userData'),
+          log: sendHookLog,
+        })
+        const current=new WechatManager({channel:'hook',configurationError:'',source:hookSource,origin:settings.serverUrl,
+          boundOrigin:process.env.DFH_WECHAT_BUSINESS_ORIGIN,boundAccount:process.env.DFH_WECHAT_BUSINESS_ACCOUNT,
+          userDataPath:app.getPath('userData'),key:collectionKey,
+          fetch:businessSession.fetch.bind(businessSession),emit:view=>{
+            if(manager===current && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:wechat:event',view)
+          }})
+        manager=current
+        try {
+          await current.start()
+        } catch(error) {
+          if(manager===current) await stopWechat()
+          throw error
+        }
+        return wechatStatus()
+      }
       const source=getWxAutoService()
       const injected=typeof payload?.key==='string'?payload.key.trim().toLowerCase():''
       if(wechatChannel==='decrypt' && source && injected) {
@@ -250,9 +314,82 @@ for (const action of ['status','start','stop','pause','resume']) {
           if(manager===current && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:wechat:event',view)
         }})
       manager=current
-      try { await current.start() } catch(error) { if(manager===current) await stopWechat(); throw error }
+      try {
+        await current.start()
+        // 3.0.83: Setup binding view forwarding for decrypt channel after start succeeds
+        setupBindingViewForwarding()
+      } catch(error) {
+        if(manager===current) await stopWechat();
+        throw error
+      }
     }
     return wechatStatus()
+  })
+}
+
+// 全自动：枚举本机微信账号列表（供前端多账号选择弹框）
+ipcMain.handle('desktop:wechat:listAccounts', async (event) => {
+  if (!isMain(event)) throw Error('无效页面')
+  if (wechatChannel !== 'decrypt') return []
+  // 若已有运行中的 source，直接用它；否则新建一个临时 DecryptSource 仅查账号
+  const source = manager?.source ?? getWxAutoService()
+  if (!source || typeof source.listAccounts !== 'function') return []
+  try {
+    return await source.listAccounts()
+  } catch (error) {
+    throw new Error(error.message || '账号枚举失败')
+  }
+})
+
+// 全自动（方案3）：微信路径探测与 hook 工具可用性检查，供前端在启动前展示
+ipcMain.handle('desktop:wechat:detectPath', async (event) => {
+  if (!isMain(event)) throw Error('无效页面')
+  try {
+    const wechatPath = detectWechatPath({ env: process.env })
+    return { found: true, path: wechatPath, running: await isWechatRunning() }
+  } catch (error) {
+    return { found: false, path: '', running: false, reason: error.message }
+  }
+})
+ipcMain.handle('desktop:wechat:checkHookTools', async (event) => {
+  if (!isMain(event)) throw Error('无效页面')
+  if (process.platform !== 'win32') return { available: false, reason: '仅支持 Windows 系统' }
+  try {
+    const { ensureTools, checkWechatCompatibility } = require('./lib/hook-tools.cjs')
+    const tools = ensureTools({ resourcesPath: process.resourcesPath, userDataPath: app.getPath('userData'), env: process.env, log: () => {} })
+    let wechatPath = ''
+    try { wechatPath = detectWechatPath({ env: process.env }) } catch { /* 未安装微信 */ }
+    const compat = wechatPath ? checkWechatCompatibility(wechatPath, tools.manifest) : null
+    return { available: true, toolsDir: tools.toolsDir, wechatPath, manifestVersion: tools.manifest.version, compat }
+  } catch (error) {
+    return { available: false, reason: error.message || String(error) }
+  }
+})
+
+// 3.0.83: Binding view APIs for decrypt channel
+ipcMain.handle('desktop:wechat:readLocalBindingView', async (event) => {
+  if(!isMain(event)) throw Error('无效页面')
+  if(!manager) return null
+  const source = manager.source
+  if (typeof source?.readLocalBindingView !== 'function') return null
+  return await source.readLocalBindingView()
+})
+
+// 3.0.83: Forward binding view changes from source to renderer
+function setupBindingViewForwarding() {
+  if (!manager) return
+  const source = manager.source
+  if (typeof source?.onLocalBindingViewChanged !== 'function') return
+  // Clear previous handler if exists
+  if (typeof source._bindingViewUnsubscribe === 'function') {
+    source._bindingViewUnsubscribe()
+    source._bindingViewUnsubscribe = null
+  }
+  // Set up new handler to forward to renderer
+  source._bindingViewUnsubscribe = source.onLocalBindingViewChanged((view) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('desktop:wechat:local-binding-view-changed', view)
+    }
   })
 }
 
