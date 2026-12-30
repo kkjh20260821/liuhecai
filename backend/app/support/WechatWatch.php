@@ -88,7 +88,12 @@ final class WechatWatch
     {
         $wx=$message['wx_account'];
         foreach (self::reconcile($state,$wx) as $watch) {
-            if ($watch['group_id']!==$message['group_id'] || $watch['group_name']!==$message['group_name']) continue;
+            if ($watch['group_id']!==$message['group_id']) continue;
+            // group_name is authoritative on the watch side. Accept when names match,
+            // or when the message carries no name (hook DLL strips it; the watch name
+            // was already substituted in by WechatManager before ingest).
+            $msgName=trim((string)($message['group_name']??''));
+            if ($msgName!=='' && $msgName!==$watch['group_name']) continue;
             if (isset($message['salespersonId']) && $message['salespersonId']!==$watch['salespersonId']) break;
             if ($watch['mode']!=='enabled' || !$watch['startedAt']) return [null,'该业务员已暂停监听'];
             return [$watch, $message['msg_type']===1 ? null : '当前仅支持文本消息审核'];
