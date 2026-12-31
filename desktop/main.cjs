@@ -323,6 +323,12 @@ for (const action of ['status','start','stop','pause','resume']) {
       if(wechatChannel==='decrypt' && source && injectedDir) {
         source.env={...source.env, DFH_WECHAT_DATA_DIR: injectedDir}
       }
+      // If the user manually selected a WeChat account from the multi-account dialog,
+      // pin it via DFH_WECHAT_ACCOUNT so decrypt-source selects the correct account.
+      const injectedWxid=typeof payload?.wxid==='string'?payload.wxid.trim():''
+      if(wechatChannel==='decrypt' && source && injectedWxid) {
+        source.env={...source.env, DFH_WECHAT_ACCOUNT: injectedWxid}
+      }
       const current=new WechatManager({channel:wechatChannel,configurationError,source,origin:settings.serverUrl,
         boundOrigin:process.env.DFH_WECHAT_BUSINESS_ORIGIN,boundAccount:process.env.DFH_WECHAT_BUSINESS_ACCOUNT,
         userDataPath:app.getPath('userData'),key:collectionKey,

@@ -6,6 +6,7 @@ import { identity } from '../state/account'
 import { playGroups, playCodes, playLabel } from '../domain/plays'
 import { market } from '../state/market'
 import { wechatBridge, wechatFlow, wechatSync } from '../state/wechatSync'
+import WxAccountSelectDialog from '../components/WxAccountSelectDialog.vue'
 
 const statusNames = { PENDING: '等待审核', IGNORED: '已忽略或未匹配', QUEUED: '等待录单', RECORDED: '录单成功', FAILED: '录单失败',
   RECALLED: '已撤回', RECALL_PENDING: '撤回待人工确认', RECALL_UNMATCHED: '撤回未匹配到原单' }
@@ -64,13 +65,59 @@ const status = computed(() => ({
   reconnecting:'正在重连中...',
   error:''
 })[phase.value] ?? phase.value)
-function startCollect() {
+// 账号选择弹框
+const accountDialog = ref(false)
+const availableAccounts = ref([])
+const accountsLoading = ref(false)
+const accountsError = ref('')
+
+async function loadAccounts() {
+  accountsLoading.value = true
+  accountsError.value = ''
+  availableAccounts.value = []
+  try {
+    if (typeof window.dafuhaoClient?.wechat?.listAccounts === 'function') {
+      const result = await window.dafuhaoClient.wechat.listAccounts()
+      availableAccounts.value = Array.isArray(result) ? result : []
+    }
+  } catch (err) {
+    accountsError.value = err.message || '获取账号失败'
+  } finally {
+    accountsLoading.value = false
+  }
+}
+
+function buildStartPayload(selectedAccount) {
   const key = decryptKey.value.trim().toLowerCase()
   const dataDir = decryptDataDir.value.trim()
   const payload = {}
+  if (selectedAccount?.wxid) payload.wxid = selectedAccount.wxid
+  else if (selectedAccount?.id) payload.wxid = selectedAccount.id
   if (key) payload.key = key
   if (dataDir) payload.dataDir = dataDir
-  return wechatFlow.start(Object.keys(payload).length ? payload : undefined)
+  return Object.keys(payload).length ? payload : undefined
+}
+
+async function startCollect(selectedAccount) {
+  return wechatFlow.start(buildStartPayload(selectedAccount))
+}
+
+async function handleStart() {
+  if (running.value) return
+  if (channel.value !== 'decrypt') {
+    return startCollect(null)
+  }
+  await loadAccounts()
+  if (availableAccounts.value.length > 1) {
+    accountDialog.value = true
+  } else {
+    return startCollect(availableAccounts.value[0] || null)
+  }
+}
+
+async function onAccountSelected(account) {
+  accountDialog.value = false
+  return startCollect(account)
 }
 async function saveDataDir() {
   const dir = decryptDataDir.value.trim()
@@ -370,7 +417,7 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); silentReque
       <div>{{ wechatSync.wxid || '未确认微信身份' }}{{ status ? ' · ' + status : '' }}</div>
       <div class="panel-actions">
         <RouterLink v-if="qrChannel && running" to="/wechat-qr">查看扫码同步</RouterLink>
-        <button v-if="channel && !running" class="button button-light" @click="qrChannel ? router.push('/wechat-qr?start=1') : startCollect()">{{ qrChannel ? '扫码连接' : '开始采集' }}</button>
+        <button v-if="channel && !running" class="button button-light" @click="qrChannel ? router.push('/wechat-qr?start=1') : handleStart()">{{ qrChannel ? '扫码连接' : '开始采集' }}</button>
         <button v-if="running" class="button button-light" @click="phase==='paused'?wechatFlow.resume():wechatFlow.pause()">{{ phase==='paused'?'恢复采集':'暂停采集' }}</button>
         <button v-if="running" class="button button-light" @click="wechatFlow.stop()">停止采集</button>
       </div>
@@ -509,6 +556,16 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); silentReque
         </template>
       </section>
     </div>
+
+    <WxAccountSelectDialog
+      v-model="accountDialog"
+      :accounts="availableAccounts"
+      :loading="accountsLoading"
+      :error="accountsError"
+      @select="onAccountSelected"
+      @close="accountDialog = false"
+      @refresh="loadAccounts"
+    />
   </section>
 </template>
 
