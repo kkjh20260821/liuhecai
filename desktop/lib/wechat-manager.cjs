@@ -31,6 +31,12 @@ class WechatManager {
     this.names=new Map()
     this.abort=new AbortController()
     this.paused=false
+    // Auto-reconnect state for decrypt channel
+    this._reconnectTimer=null
+    this._reconnectAttempts=0
+    // authorize() memory cache: avoids a redundant auth/me round-trip on every
+    // start() and auto-reconnect when the token is still fresh (60 s window).
+    this._authCache=null
   }
   publish(patch) {
     if(this.abort.signal.aborted) return
@@ -49,14 +55,25 @@ class WechatManager {
     return body.data
   }
   async authorize() {
+    // Fresh in-memory cache (60 s): a hit skips the auth/me network round-trip
+    // entirely while preserving the account-switch guard.
+    if(this._authCache && Date.now()<this._authCache.until) {
+      if(this.view.accountId && this.view.accountId!==this._authCache.owner) throw denied('业务账号已切换，已停止采集')
+      if(!this.view.accountId) this.view.accountId=this._authCache.owner
+      return
+    }
     const data=await this.request('auth/me')
     let owner
     try { owner=wechatAccount({code:0,data}) } catch(error) { throw denied(error.message) }
     if(this.view.accountId && this.view.accountId!==owner) throw denied('业务账号已切换，已停止采集')
     this.view.accountId=owner
+    this._authCache={owner,until:Date.now()+60000}
   }
   async start() {
     await this.authorize()
+    // Set authUntil immediately after the first authorize so the first tick()
+    // doesn't fire another auth/me request right away (guard fires at -8 s).
+    this.authUntil = Date.now() + 30000
     if(!['sqlite','callback','hook','decrypt','ipad','car'].includes(this.channel)) throw Error(this.configurationError || '未配置消息源')
     if(!this.key || this.key.length<32) throw Error('请配置客户端与服务端的采集签名密钥')
     if(['sqlite','callback'].includes(this.channel) && (this.boundOrigin!==this.origin || this.boundAccount!==this.view.accountId)) {
@@ -65,8 +82,39 @@ class WechatManager {
     this.startedAt=Math.floor(Date.now()/1000)
     this.publish({phase:'starting'})
     try {
-      const service=await this.source.start({accountId:this.view.accountId,origin:this.origin})
+      // For long-running sources (decrypt channel memory scan can take 1–3 min),
+      // poll the source's internal phase every 500 ms and push updates so the
+      // renderer sees granular progress instead of a static "starting" banner.
+      let _phasePoller = null
+      if (this.channel === 'decrypt' && typeof this.source?.status === 'function') {
+        _phasePoller = setInterval(() => {
+          if (this.abort.signal.aborted) { clearInterval(_phasePoller); return }
+          const livePhase = this.source.status().phase
+          if (livePhase && livePhase !== this.view.phase) this.publish({ phase: livePhase })
+        }, 500)
+      }
+      let service
+      try {
+        try {
+          service = await this.source.start({accountId:this.view.accountId,origin:this.origin})
+        } catch (startError) {
+          // Bridge process transient crash on first attempt (ECONNRESET/ECONNREFUSED):
+          // retry once automatically so the user never sees a raw socket error.
+          const transient = startError?.code === 'ECONNRESET' || startError?.code === 'ECONNREFUSED' || startError?.code === 'DECRYPT_TIMEOUT'
+          if (!transient || this.abort.signal.aborted) throw startError
+          this.publish({phase:'starting'})
+          await new Promise(r => setTimeout(r, 2000))
+          if (this.abort.signal.aborted) throw startError
+          service = await this.source.start({accountId:this.view.accountId,origin:this.origin})
+        }
+      } finally {
+        if (_phasePoller !== null) clearInterval(_phasePoller)
+      }
       this.abort.signal.throwIfAborted()
+      if (this.channel === 'decrypt' && this.source) {
+        this._reconnectAttempts = 0
+        this.source.onUnavailable = () => this._scheduleReconnect()
+      }
       if(['ipad','car'].includes(this.channel)) {
         const qr=await (this.channel==='car'?this.source.getQrCar({loginType:'car',deviceName:'Dafuhao Desktop'}):this.source.getQr())
         if(!qr?.uuid||qr.success===false) throw Error(qr?.message||'获取二维码失败')
@@ -223,7 +271,10 @@ class WechatManager {
     this.busy=true
     let delay=1200
     try {
-      await this.authorize()
+      // Only re-authorize when the token window is within 8 s of expiry (or never set).
+      // Previously authorize() was called every tick (~1.2 s), causing a server round-trip
+      // on every cycle and triggering exponential backoff on any transient network hiccup.
+      if(!this.authUntil || Date.now() > this.authUntil - 8000) await this.authorize()
       let {wxid,qr}=this.view
       if(qr && !wxid) {
         const check=await this.source.checkQr(qr.uuid)
@@ -237,7 +288,7 @@ class WechatManager {
       if(this.source.identity && this.source.identity()!==wxid) throw denied('微信身份已改变')
       await this.serialize(()=>this.refreshDirectory(wxid))
       if(this.paused) return
-      this.authUntil=Date.now()+10000
+      this.authUntil=Date.now()+30000  // 30 s window; re-auth guard in tick() fires at -8 s
       if(this.channel==='callback') this.source.receive=messages=>this.serialize(async()=>{
         if(this.source.identity()!==wxid) throw denied('微信身份已改变')
         await this.refreshDirectory(wxid)
@@ -285,7 +336,49 @@ class WechatManager {
       } else this.publish({phase:'retrying',error:error.message})
     } finally { this.busy=false; this.schedule(delay) }
   }
+  /**
+   * Backoff-ladder auto-reconnect for the decrypt channel (mirrors dafuhaovip
+   * connection.arm/retry). Each attempt restarts the bridge via source.start()
+   * which prefers the persisted key cache, then restores the view phases so
+   * the renderer sees reconnecting → connecting → syncing instead of a dead
+   * error banner until the user clicks start again.
+   */
+  _scheduleReconnect() {
+    if (this.abort.signal.aborted) return
+    const delays = [1000, 2000, 4000, 8000, 16000, 30000]
+    if (this._reconnectAttempts >= delays.length) {
+      this.publish({...idle(this.channel),phase:'error',error:'自动重连失败已达上限，请手动重新启动采集'})
+      return
+    }
+    const delay = delays[this._reconnectAttempts]
+    this._reconnectAttempts += 1
+    this.publish({phase:'reconnecting',error:''})
+    clearTimeout(this._reconnectTimer)
+    this._reconnectTimer = setTimeout(async () => {
+      if (this.abort.signal.aborted) return
+      try {
+        await this.source.stop()
+        await this.source.start({accountId:this.view.accountId,origin:this.origin})
+        this._reconnectAttempts = 0
+        this.authUntil = Date.now() + 30000
+        this.publish({phase:'connecting',error:''})
+        this.schedule(50)
+      } catch (error) {
+        this.publish({phase:'reconnecting',error:error.message})
+        this._scheduleReconnect()
+      }
+    }, delay)
+  }
+  _cancelReconnect() {
+    clearTimeout(this._reconnectTimer)
+    this._reconnectTimer = null
+    this._reconnectAttempts = 0
+    if (this.source && typeof this.source.onUnavailable === 'function') {
+      try { this.source.onUnavailable = null } catch { /* leave as-is */ }
+    }
+  }
   async stop() {
+    this._cancelReconnect()
     if(this.abort.signal.aborted) return
     clearTimeout(this.timer)
     this.abort.abort()

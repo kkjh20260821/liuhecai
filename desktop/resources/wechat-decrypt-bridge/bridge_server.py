@@ -29,6 +29,7 @@ import sys
 import tempfile
 import threading
 import time
+import base64
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Optional
@@ -42,6 +43,108 @@ try:
     from Crypto.Cipher import AES  # pycryptodome
 except Exception:  # pragma: no cover
     AES = None
+
+# ---------------------------------------------------------------------------
+# Encrypted key cache (optimised from dafuhaovip secret_cache pattern)
+# Persists the last successful scan so restarts skip the 1-3 min memory scan.
+# File: {data_dir}/key_cache.json  -  AES-256-GCM, key derived from MachineGuid.
+# ---------------------------------------------------------------------------
+
+def _machine_seed() -> bytes:
+    """Stable per-machine bytes used to derive the cache encryption key."""
+    try:
+        if winreg:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                                r"SOFTWARE\Microsoft\Cryptography") as k:
+                guid, _ = winreg.QueryValueEx(k, "MachineGuid")
+                return hashlib.sha256(guid.encode()).digest()
+    except Exception:
+        pass
+    import socket
+    return hashlib.sha256(socket.gethostname().encode()).digest()
+
+
+def _cache_aes_key(data_dir: str) -> bytes:
+    """32-byte AES key: PBKDF2(machine_seed, sha256(data_dir), 100_000)."""
+    salt = hashlib.sha256(os.path.abspath(data_dir).encode()).digest()
+    return hashlib.pbkdf2_hmac("sha256", _machine_seed(), salt, 100_000, 32)
+
+
+_KEY_CACHE_FILE = "key_cache.json"
+_KEY_CACHE_VERSION = 1
+
+
+def save_key_cache(data_dir: str, account_id: str, key_hex: str,
+                   key_mode: str, key_map: dict, profile_name: str) -> None:
+    """Encrypt and persist the key so the next start() can skip _scan_key()."""
+    if AES is None:
+        return
+    if not key_hex or len(key_hex) != 64:
+        return
+    try:
+        from Crypto.Random import get_random_bytes
+        import base64 as _b64
+        payload = json.dumps({
+            "v": _KEY_CACHE_VERSION,
+            "account_id": account_id,
+            "key_hex": key_hex,
+            "key_mode": key_mode,
+            "key_map": {k: v for k, v in (key_map or {}).items()},
+            "profile": profile_name,
+        }, ensure_ascii=False).encode("utf-8")
+        aes_key = _cache_aes_key(data_dir)
+        nonce = get_random_bytes(16)
+        cipher = AES.new(aes_key, AES.MODE_GCM, nonce=nonce)
+        ct, tag = cipher.encrypt_and_digest(payload)
+        blob = {
+            "nonce": _b64.b64encode(nonce).decode(),
+            "tag":   _b64.b64encode(tag).decode(),
+            "ct":    _b64.b64encode(ct).decode(),
+        }
+        path = os.path.join(data_dir, _KEY_CACHE_FILE)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(blob, fh)
+        os.replace(tmp, path)
+        log("💾 密钥缓存已保存")
+    except Exception as exc:
+        log(f"⚠️ 密钥缓存写入失败（已忽略）: {exc}")
+
+
+def load_key_cache(data_dir: str) -> "dict | None":
+    """Return decrypted cache dict or None if absent / invalid / tampered."""
+    if AES is None:
+        return None
+    path = os.path.join(data_dir, _KEY_CACHE_FILE)
+    if not os.path.isfile(path):
+        return None
+    try:
+        import base64 as _b64
+        with open(path, "r", encoding="utf-8") as fh:
+            blob = json.load(fh)
+        aes_key = _cache_aes_key(data_dir)
+        nonce = _b64.b64decode(blob["nonce"])
+        tag   = _b64.b64decode(blob["tag"])
+        ct    = _b64.b64decode(blob["ct"])
+        cipher = AES.new(aes_key, AES.MODE_GCM, nonce=nonce)
+        payload = cipher.decrypt_and_verify(ct, tag)
+        data = json.loads(payload.decode("utf-8"))
+        if data.get("v") != _KEY_CACHE_VERSION:
+            return None
+        if not isinstance(data.get("key_hex"), str) or len(data["key_hex"]) != 64:
+            return None
+        log("✅ 命中密钥缓存，跳过内存扫描")
+        return data
+    except Exception:
+        return None
+
+
+def invalidate_key_cache(data_dir: str) -> None:
+    try:
+        os.remove(os.path.join(data_dir, _KEY_CACHE_FILE))
+    except OSError:
+        pass
+
 
 SQLITE_HEADER = b"SQLite format 3\x00"
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
@@ -1017,11 +1120,13 @@ class Bridge:
         self.phase = "idle"
         self.error = ""
         self.error_code = ""
-        self.cursor: dict[str, tuple[int, int]] = {}  # table -> (last_create_time, last_local_id)
+        self.cursor: dict[str, tuple[int, int]] = self._load_cursor()  # table -> (last_create_time, last_local_id)
         self.contacts: dict[str, str] = {}
         self.rooms: dict[str, str] = {}
         # SSE replay ring (last 500 events) — required for Last-Event-ID reconnect.
         self.sse_ring: list[tuple[int, str]] = []
+        # Background /start thread (non-blocking start support)
+        self._start_thread: threading.Thread | None = None
         # Seq persistence: write to disk once per poll cycle, not per message.
         self._dirty_seq: bool = False
         # WAL mtime cache: skip apply_wal when the WAL file has not changed.
@@ -1081,8 +1186,7 @@ class Bridge:
 
     def _decrypt_tree(self, directory: str, generation: str) -> None:
         self.work_dir = os.path.join(self.data_dir, "plain")
-        if os.path.isdir(self.work_dir):
-            shutil.rmtree(self.work_dir, ignore_errors=True)
+        # Do NOT unconditionally wipe: existing files reused via mtime check below.
         os.makedirs(self.work_dir, exist_ok=True)
         profile = PROFILE_3X if generation == "3x" else PROFILE_4X
         self.profile = profile
@@ -1109,7 +1213,7 @@ class Bridge:
                     elif needed:
                         log(f"skip decrypt {rel}: page decrypt failed")
 
-    def start(self, account_id: str) -> None:
+    def start(self, account_id: str, cache_only: bool = False) -> None:
         accounts = {row["id"]: row for row in self.accounts()}
         account = accounts.get(account_id)
         if not account:
@@ -1118,6 +1222,22 @@ class Bridge:
         if not probe:
             raise BridgeError("数据目录中没有可校验的数据库", "DATABASE_NOT_FOUND")
         self.profile = PROFILE_3X if account["generation"] == "3x" else PROFILE_4X
+        # cache_only=True: only use cached key, skip memory scan entirely (fast reconnect)
+        if cache_only and not self.key_hex:
+            cached = load_key_cache(self.data_dir)
+            if cached and cached.get("account_id") == account_id:
+                cached_key = cached.get("key_hex", "")
+                if cached_key and len(cached_key) == 64:
+                    cached_profile = PROFILE_3X if account["generation"] == "3x" else PROFILE_4X
+                    mode = verify_key_any(cached_profile, bytes.fromhex(cached_key), probe)
+                    if mode:
+                        self.key_hex = cached_key
+                        self.key_mode = mode
+                        self.key_map = dict(cached.get("key_map") or {})
+                        self.key_source = "cache"
+            if not self.key_hex:
+                raise BridgeError("缓存密钥已失效，请重新启动监听",
+                                  "CACHE_UNAVAILABLE")
         # Key precedence: env override > operator-injected (/key) > memory scan.
         # An earlier operator key must survive a failed /start retry.
         env_key = os.environ.get("DFH_WECHAT_DECRYPT_KEY", "").strip().lower()
@@ -1131,11 +1251,33 @@ class Bridge:
             self.key_mode = mode
             self.key_source = "env"
         elif not self.key_hex:
-            self.key_source = ""
-            self._scan_key(account, probe)
+            # --- try key cache before expensive memory scan ---
+            cached = load_key_cache(self.data_dir)
+            if cached and cached.get("account_id") == account_id:
+                cached_key = cached.get("key_hex", "")
+                if cached_key and len(cached_key) == 64:
+                    cached_profile = PROFILE_3X if account["generation"] == "3x" else PROFILE_4X
+                    mode = verify_key_any(cached_profile, bytes.fromhex(cached_key), probe)
+                    if mode:
+                        log("⚡ 密钥缓存命中，跳过内存扫描")
+                        self.key_hex = cached_key
+                        self.key_mode = mode
+                        self.key_map = dict(cached.get("key_map") or {})
+                        self.key_source = "cache"
+                    else:
+                        log("⚠️ 密钥缓存失效，重新扫描")
+                        invalidate_key_cache(self.data_dir)
+            if not self.key_hex:
+                self.key_source = ""
+                self._scan_key(account, probe)
         if not self.key_hex:
             code = self.scan_code or "KEY_NOT_FOUND"
             raise BridgeError(self.scan_note or "未能取得数据库密钥", code, self.scan_details)
+        # Persist key to cache immediately so next start skips scanning
+        if self.key_source != "cache":
+            _pname = "3x" if (self.profile is PROFILE_3X) else "4x"
+            save_key_cache(self.data_dir, account_id, self.key_hex, self.key_mode,
+                           self.key_map, _pname)
         self.error = ""
         self.error_code = ""
         self.status = "starting"
@@ -1380,6 +1522,7 @@ class Bridge:
                 log(f"monitor error: {exc}")
             if self._dirty_seq:
                 self._save_seq()
+                self._save_cursor()
                 self._dirty_seq = False
             # Adaptive cadence: stay fast while traffic flows, back off when idle.
             delay = 0.3 if found else self.POLL_SECONDS
@@ -1495,6 +1638,26 @@ class Bridge:
                 json.dump({"sse_seq": getattr(self, "sse_seq", 0)}, handle)
         except OSError:
             pass  # counter persistence must never break message delivery
+
+    def _cursor_path(self) -> str:
+        return os.path.join(self.data_dir, "cursor.json")
+
+    def _load_cursor(self) -> dict:
+        try:
+            with open(self._cursor_path(), "r", encoding="utf-8") as handle:
+                raw = json.load(handle)
+            # stored as {"key": [create_time, local_id]}
+            return {k: tuple(v) for k, v in raw.items() if isinstance(v, list) and len(v) == 2}
+        except (OSError, ValueError, json.JSONDecodeError):
+            return {}
+
+    def _save_cursor(self) -> None:
+        try:
+            os.makedirs(self.data_dir, exist_ok=True)
+            with open(self._cursor_path(), "w", encoding="utf-8") as handle:
+                json.dump({k: list(v) for k, v in self.cursor.items()}, handle)
+        except OSError:
+            pass
     def _emit(self, event: dict) -> None:
         with self.lock:
             self.sse_seq += 1
@@ -1518,6 +1681,13 @@ class Bridge:
         return "", content.strip()
 
     def _poll_3x(self, conn, file: str) -> int:
+        if file not in self.cursor:
+            # First open: initialize to tail so we only deliver new messages.
+            tail = conn.execute(
+                "SELECT CreateTime, localId FROM MSG ORDER BY CreateTime DESC, localId DESC LIMIT 1"
+            ).fetchone()
+            self.cursor[file] = tuple(tail) if tail else (0, 0)
+            self._dirty_seq = True  # persist the tail position
         last = self.cursor.get(file, (0, 0))
         rows = conn.execute(
             "SELECT localId, MsgSvrID, Type, SubType, CreateTime, IsSender, StrTalker, StrContent, CompressContent, BytesExtra "
@@ -1581,6 +1751,16 @@ class Bridge:
         })
     def _poll_4x(self, conn, file: str, table: str) -> int:
         cursor_key = table
+        if cursor_key not in self.cursor:
+            # First open: initialize to tail so we only deliver new messages.
+            try:
+                tail = conn.execute(
+                    f"SELECT create_time, local_id FROM {table} ORDER BY create_time DESC, local_id DESC LIMIT 1"
+                ).fetchone()
+                self.cursor[cursor_key] = tuple(tail) if tail else (0, 0)
+            except Exception:
+                self.cursor[cursor_key] = (0, 0)
+            self._dirty_seq = True  # persist the tail position
         last = self.cursor.get(cursor_key, (0, 0))
         try:
             rows = conn.execute(
@@ -1681,6 +1861,7 @@ class Bridge:
     def stop(self) -> None:
         self.stop_event.set()
         self._save_seq()
+        self._save_cursor()
         if self.monitor_thread and self.monitor_thread is not threading.current_thread():
             self.monitor_thread.join(timeout=5)
         # Close all pooled connections before wiping the plaintext tree.
@@ -1692,9 +1873,9 @@ class Bridge:
         self._contact_mtimes.clear()
         self._talker_cache.clear()
         self._digest_map_cache.clear()
-        # Decrypted chat history must not linger on disk. The plaintext tree is a
-        # transient cache: wipe it on stop unless the operator explicitly opts out.
-        if os.environ.get("DFH_BRIDGE_KEEP_PLAIN", "").strip() != "1":
+        # Keep plaintext tree between restarts for incremental decryption.
+        # Set DFH_BRIDGE_KEEP_PLAIN=0 to force wipe (original behaviour).
+        if os.environ.get("DFH_BRIDGE_KEEP_PLAIN", "1").strip() == "0":
             work_dir = self.work_dir
             if work_dir and os.path.isdir(work_dir):
                 # Windows releases file handles asynchronously; retry the wipe.
@@ -1710,6 +1891,8 @@ class Bridge:
                         for name in files:
                             survivors.append(os.path.relpath(os.path.join(base, name), work_dir))
                     log(f"plain db cache wipe incomplete, survivors: {survivors}")
+        else:
+            log("📂 plain db 缓存已保留，下次启动走增量解密")
         self.work_dir = ""
         self.status = "idle"
         self.phase = "idle"
@@ -1744,7 +1927,8 @@ class BridgeServer:
                 handler.end_headers()
                 return
             if path == "/health":
-                body = {"ok": True, "protocol": 2, "unified_start_protocol": 2, "status": self.bridge.status}
+                body = {"ok": True, "protocol": 2, "unified_start_protocol": 2,
+                        "reconnect_cache_only": 1, "status": self.bridge.status}
             elif path == "/accounts" and handler.command == "GET":
                 rows = []
                 for row in self.bridge.accounts():
@@ -1758,38 +1942,57 @@ class BridgeServer:
                     payload = json.loads(handler.rfile.read(length) or b"{}")
                 except json.JSONDecodeError:
                     payload = {}
-                try:
-                    self.bridge.start(payload.get("accountId", ""))
-                    body = {"ok": True}
-                except BridgeError as exc:
-                    self.bridge.status = "error"
-                    self.bridge.error = str(exc)[:300]
-                    self.bridge.error_code = exc.code
-                    body = {"ok": False, "error": str(exc)[:300], "error_code": exc.code,
-                            "diagnostics": exc.details}
-                except ValueError as exc:
-                    self.bridge.status = "error"
-                    self.bridge.error = str(exc)[:300]
-                    self.bridge.error_code = "START_FAILED"
-                    body = {"ok": False, "error": str(exc)[:300], "error_code": "START_FAILED"}
-                except Exception as exc:  # disk errors, decrypt failures: surface, never crash the handler
-                    log(f"start failed: {exc}")
-                    self.bridge.status = "error"
-                    self.bridge.error = str(exc)[:300]
-                    self.bridge.error_code = "START_FAILED"
-                    body = {"ok": False, "error": str(exc)[:300], "error_code": "START_FAILED"}
+                account_id_req = payload.get("accountId", "")
+                cache_only_req = bool(payload.get("cacheOnly", False))
+                # Non-blocking: run start() in a daemon thread, return immediately.
+                # Client polls /status to track acquiring_keys->decrypting->monitoring.
+                if self.bridge._start_thread and self.bridge._start_thread.is_alive():
+                    body = {"ok": False, "error": "启动已在进行中，请轮询 /status", "error_code": "START_IN_PROGRESS"}
+                else:
+                    def _run_start(aid=account_id_req, co=cache_only_req):
+                        try:
+                            self.bridge.start(aid, cache_only=co)
+                        except BridgeError as exc:
+                            self.bridge.status = "error"
+                            self.bridge.error = str(exc)[:300]
+                            self.bridge.error_code = exc.code
+                        except Exception as exc:
+                            log(f"start failed: {exc}")
+                            self.bridge.status = "error"
+                            self.bridge.error = str(exc)[:300]
+                            self.bridge.error_code = "START_FAILED"
+                    t = threading.Thread(target=_run_start, daemon=True)
+                    self.bridge._start_thread = t
+                    t.start()
+                    body = {"ok": True, "async": True}
             elif path == "/status":
                 with self.bridge.lock:
                     named_rooms = sum(1 for room, name in self.bridge.rooms.items()
                                       if str(room).endswith("@chatroom") and decode_wx_text(name))
+                # 3.0.83: Local binding view support
+                account = self.bridge.account or {}
+                wxid = account.get("label", "")
+                # Determine submit skip reason based on binding state
+                # For now, return empty string (no skip) if we have a wxid
+                submit_skip_reason = "" if wxid else "当前无可提交的业务员绑定，仅展示"
                 body = {"ok": True, "monitoring": self.bridge.status == "monitoring",
                         "starting": self.bridge.status == "starting", "phase": self.bridge.phase,
-                        "account_id": self.bridge.account["id"] if self.bridge.account else "",
-                        "wxid": self.bridge.account["label"] if self.bridge.account else "",
+                        "account_id": account.get("id", ""),
+                        "wxid": wxid,
                         "key_source": self.bridge.key_source, "key_scan_code": self.bridge.scan_code,
                         "key_scan_note": self.bridge.scan_note, "key_scan_details": self.bridge.scan_details,
                         "error": self.bridge.error, "error_code": self.bridge.error_code,
-                        "room_count": named_rooms}
+                        "room_count": named_rooms,
+                        "submit_skip_reason": submit_skip_reason}
+            elif path == "/local-binding-view" and handler.command == "GET":
+                with self.bridge.lock:
+                    account = self.bridge.account or {}
+                    wxid = account.get("label", "")
+                    submit_skip_reason = "" if wxid else "当前无可提交的业务员绑定，仅展示"
+                    body = {"ok": True, "wxid": wxid,
+                            "account": {"id": account.get("id", ""), "label": wxid, "directory": account.get("directory", "")},
+                            "submit_skip_reason": submit_skip_reason,
+                            "is_supported": True}
             elif path == "/rooms" and handler.command == "GET":
                 with self.bridge.lock:
                     snapshot = list(self.bridge.rooms.items())
