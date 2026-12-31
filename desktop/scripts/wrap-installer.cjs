@@ -24,9 +24,19 @@ function installerPayload(data) {
 
 async function main() {
   const root = path.resolve(__dirname, '..')
-  const release = path.resolve(root, build.directories.output)
-  const artifact = path.join(release, `Dafuhao-${version}-x64-setup.exe`)
-  const data = await fs.readFile(artifact)
+  const release = path.resolve(root, process.env.DFH_RELEASE_DIR || build.directories.output)
+  const defaultName = `Dafuhao-${version}-x64-setup.exe`
+  const sourceArtifact = process.env.DFH_INSTALLER_SOURCE
+    ? path.resolve(root, process.env.DFH_INSTALLER_SOURCE)
+    : path.join(release, defaultName)
+  const outputName = process.argv[2] || defaultName
+  if (!process.env.DFH_INSTALLER_OUTPUT && path.basename(outputName) !== outputName) {
+    throw Error('Output must be a filename inside the release directory')
+  }
+  const artifact = process.env.DFH_INSTALLER_OUTPUT
+    ? path.resolve(root, process.env.DFH_INSTALLER_OUTPUT)
+    : path.join(release, outputName)
+  const data = await fs.readFile(sourceArtifact)
   const original = installerPayload(data) || data
   const compiler = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe')
   await fs.access(compiler)
@@ -52,7 +62,7 @@ async function main() {
     await fs.appendFile(launcher, trailer)
     installerPayload(await fs.readFile(launcher))
     const { buildBlockMap } = require('app-builder-lib/out/targets/blockmap/blockmap')
-    const blockmap = path.join(staging, 'setup.exe.blockmap')
+    const blockmap = path.join(staging, `${path.basename(artifact)}.blockmap`)
     await buildBlockMap(launcher, 'gzip', blockmap)
     await fs.rename(launcher, artifact)
     await fs.rename(blockmap, `${artifact}.blockmap`)

@@ -52,14 +52,8 @@ test-results/
 /pywxdump_src/
 /docs/evidence/
 /docs/verification/
-/tools/research/
-/tools/source-*
-/tools/verification/probe-*
-/tools/verification/capture-live-*
-/tools/verification/recheck-live-*
 
 # Local-only desktop integrations and associated build artifacts
-/desktop/resources/wechat-*/
 /desktop/lib/decrypt-*.cjs
 /desktop/lib/hook-*.cjs
 /desktop/lib/defender-*.cjs
@@ -67,9 +61,6 @@ test-results/
 /desktop/tests/*hook*.cjs
 /desktop/tests/*defender*.cjs
 /desktop/tests/*bridge*
-/tools/*bridge*
-/tools/frida-*
-/tools/release/*bridge*
 /.github/workflows/*bridge*
 /docs/*bridge*
 # Machine-specific deployment records and private working notes

@@ -31,6 +31,7 @@ internal static class InstallerBootstrap
             string tempDirectory;
             workDirectory = CreateWorkDirectory(out tempDirectory);
             Log(tempDirectory, "work=" + workDirectory);
+            KillLegacyProcesses(tempDirectory);
             string installer = Path.Combine(workDirectory, "setup.exe");
             ExtractInstaller(installer);
             TryDeleteZoneIdentifier(installer);
@@ -52,7 +53,19 @@ internal static class InstallerBootstrap
             {
                 process.WaitForExit();
                 Log(tempDirectory, "nsis-exit=" + process.ExitCode);
-                if (process.ExitCode != 0) RemoveWorkDirectory(workDirectory);
+                PersistNsisLog(workDirectory, tempDirectory);
+                if (process.ExitCode != 0)
+                {
+                    // Keep the NSIS log and temp contents for failed runs, but
+                    // remove the large extracted installer payload.
+                    try { File.Delete(installer); }
+                    catch (Exception error) { Log(tempDirectory, "failed-payload-cleanup-error=" + error.Message); }
+                    Log(tempDirectory, "nsis-failure-work=" + workDirectory);
+                }
+                else
+                {
+                    RemoveWorkDirectory(workDirectory);
+                }
                 workDirectory = null;
                 return process.ExitCode;
             }
@@ -98,11 +111,15 @@ internal static class InstallerBootstrap
             AppDomain.CurrentDomain.BaseDirectory
         };
 
+        // NSIS can fail to create its plugin files when TEMP contains a Unicode
+        // or unusually long path. Search every candidate for a short ASCII path
+        // before falling back to any path that merely happens to be writable.
         for (int pass = 0; pass < 2; pass++)
         {
+            bool asciiOnly = pass == 0;
             foreach (string root in roots)
             {
-                string directory = TryCreateWorkDirectory(root, pass == 0, out tempDirectory);
+                string directory = TryCreateWorkDirectory(root, asciiOnly, out tempDirectory);
                 if (directory != null) return directory;
             }
         }
@@ -171,19 +188,21 @@ internal static class InstallerBootstrap
             if (String.IsNullOrEmpty(candidate)) continue;
             try
             {
-                Directory.CreateDirectory(candidate);
+                string resolved = Path.GetFullPath(candidate);
+                Directory.CreateDirectory(resolved);
+                resolved = ToShortPath(resolved).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (resolved.Length > 120 || !IsAscii(resolved)) continue;
                 var probe = new StringBuilder(1024);
-                string probeDir = candidate + Path.DirectorySeparatorChar;
+                string probeDir = resolved + Path.DirectorySeparatorChar;
                 if (GetTempFileName(probeDir, "nst", 0, probe) != 0)
                 {
                     try { File.Delete(probe.ToString()); } catch { }
-                    return candidate;
+                    return resolved;
                 }
             }
             catch { }
         }
-        // Last resort: return the work temp directory and let NSIS fail with its own message.
-        return workTempDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        throw new IOException("找不到可写的短 ASCII 安装临时目录。请检查 TEMP/TMP 权限，或恢复 Windows 默认临时目录后重试。");
     }
 
     private static string ToShortPath(string path)
@@ -295,6 +314,108 @@ internal static class InstallerBootstrap
             File.AppendAllText(Path.Combine(Path.GetTempPath(), "dfh-installer.log"), line);
         }
         catch { }
+    }
+
+    private static void PersistNsisLog(string workDirectory, string nsisTemp)
+    {
+        string source = Path.Combine(workDirectory, "dfh-nsis.log");
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string destination = Path.Combine(localAppData, "Dafuhao", "installer-diagnostic.log");
+        bool exists = File.Exists(source);
+        string header = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") +
+            " nsis-log-capture source=" + source + " exists=" + exists + Environment.NewLine;
+
+        // The work directory is the only location guaranteed to stay writable,
+        // so keep the durable copy of the captured log there first.
+        string workCopy = Path.Combine(workDirectory, "installer-diagnostic.log");
+        try { File.AppendAllText(workCopy, header); }
+        catch (Exception error) { Log(nsisTemp, "diagnostic-log-work-error=" + Sanitize(error.Message)); }
+        if (!exists)
+        {
+            Log(nsisTemp, "nsis-log=not-found");
+            return;
+        }
+
+        try
+        {
+            string content = File.ReadAllText(source);
+            File.AppendAllText(workCopy, content + Environment.NewLine);
+            bool persistedLocally = false;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                File.AppendAllText(destination, header + content + Environment.NewLine);
+                persistedLocally = true;
+            }
+            catch (Exception error)
+            {
+                Log(nsisTemp, "diagnostic-log-local-error=" + Sanitize(error.Message));
+            }
+            try
+            {
+                File.AppendAllText(Path.Combine(Path.GetTempPath(), "dfh-nsis.log"), header + content + Environment.NewLine);
+            }
+            catch { }
+            Log(nsisTemp, persistedLocally ? "nsis-log=persisted" : "nsis-log=persisted-work-only");
+        }
+        catch (Exception error)
+        {
+            Log(nsisTemp, "diagnostic-log-copy-error=" + Sanitize(error.Message));
+        }
+    }
+
+    private static void KillLegacyProcesses(string logDirectory)
+    {
+        string taskkill = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "taskkill.exe");
+        string[] images = { "Dafuhao.exe", "大富豪.exe", "bridge_server.exe", "chatbot_server.exe", "injector.exe", "redis-server.exe" };
+        foreach (string image in images)
+        {
+            string label = LogLabel(image);
+            bool running = true;
+            try
+            {
+                running = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(image)).Length > 0;
+            }
+            catch { }
+            if (!running)
+            {
+                // taskkill exits 128 with a localized "process not found"
+                // error in this case; skipping keeps the log free of noise.
+                Log(logDirectory, "bootstrap-taskkill image=" + label + " skip=not-running");
+                continue;
+            }
+            try
+            {
+                var start = new ProcessStartInfo(taskkill, "/F /T /IM \"" + image + "\"");
+                start.UseShellExecute = false;
+                start.CreateNoWindow = true;
+                using (var process = Process.Start(start))
+                {
+                    process.WaitForExit();
+                    Log(logDirectory, "bootstrap-taskkill image=" + label + " exit=" + process.ExitCode);
+                }
+            }
+            catch (Exception error)
+            {
+                Log(logDirectory, "bootstrap-taskkill image=" + label + " error=" + Sanitize(error.Message));
+            }
+        }
+    }
+
+    private static string LogLabel(string image)
+    {
+        foreach (char c in image)
+            if (c > 127) return "legacy-cn";
+        return image;
+    }
+
+    private static string Sanitize(string message)
+    {
+        if (String.IsNullOrEmpty(message)) return message;
+        var builder = new StringBuilder(message.Length);
+        foreach (char c in message)
+            builder.Append(c <= 127 ? c : '?');
+        return builder.ToString();
     }
 
     private static void RemoveWorkDirectory(string directory)

@@ -4,7 +4,7 @@ const { createHash } = require('node:crypto')
 const { version, build } = require('../package.json')
 
 async function main() {
-  const release = path.resolve(__dirname, '..', build.directories.output)
+  const release = path.resolve(__dirname, '..', process.env.DFH_RELEASE_DIR || build.directories.output)
   const manifest = {}
   const sums = []
   for (const [variant, suffix] of [['setup', 'setup.exe'], ['portable', 'portable.exe']]) {

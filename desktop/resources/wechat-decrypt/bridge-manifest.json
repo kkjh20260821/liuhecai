@@ -1,0 +1,12 @@
+{
+    "python":  "3.15.3",
+    "built_at":  "2026-12-29T00:00:00Z",
+    "sha256":  {
+                   "bridge_server.exe":  "3ad7a179358644f49a9c0ba661b374e2570346ecb76d0880066fd9bc36c1b987"
+               },
+    "protocol":  2,
+    "built_with":  "pyinstaller 6.22.3",
+    "size":  {
+                 "bridge_server.exe":  12430089
+             }
+}

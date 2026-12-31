@@ -1,0 +1,8 @@
+{
+  "version": 2,
+  "network_contract": "app-egress-wechat-direct-v2",
+  "binaries": {
+    "chatbot_server.exe": "9ecb171a86c407c7a1a8156443961d23de0b989d963ab93c6340c4de19b3f09e",
+    "chatbot_server": "3812f4d672b508d64ca032e165598a9cfce8b795ba05fa5b8435a0527ee4b342"
+  }
+}
