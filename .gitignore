@@ -33,6 +33,11 @@ __pycache__/
 *.7z
 *.rar
 *.tar.gz
+# Allow binaries checked in under desktop/tools
+!desktop/tools/**/*.exe
+!desktop/tools/**/*.dll
+!desktop/tools/**/*.zip
+!desktop/tools/**/*.7z
 dist/
 test-results/
 /release/
