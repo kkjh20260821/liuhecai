@@ -84,3 +84,11 @@ test-results/
 /desktop/tests/verify-package.cjs
 
 frontend/.esbuild-cache/
+
+# Temporary diagnostic and build artefacts
+desktop/dafuhao-diagnostic-*.txt
+desktop/install-snapshot-*.txt
+nuitka-crash-report.xml
+decrypt-source.cjs
+desktop/build/
+_extracted_*/
