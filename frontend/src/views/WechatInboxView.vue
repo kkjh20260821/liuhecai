@@ -50,7 +50,20 @@ const error = ref('')
 const message = ref('')
 const canReview = computed(() => identity.account?.permissions?.includes('AUTO_PROCESS'))
 const running = computed(() => !['idle','error'].includes(phase.value))
-const status = computed(() => ({idle:'未连接',starting:'正在启动监听组件并扫描密钥',waiting:'等待手机确认',connecting:'正在确认身份',ready:'已连接，等待开启监听',syncing:'正在采集',paused:'已暂停',retrying:'等待重连',error:'连接失败'})[phase.value])
+const status = computed(() => ({
+  idle:'',
+  starting:'正在启动监听组件...',
+  acquiring_keys:'正在扫描微信内存密钥（可能需要1-3分钟）',
+  decrypting:'正在解密数据库',
+  waiting:'等待手机确认',
+  connecting:'正在确认身份',
+  ready:'已连接，等待开启监听',
+  syncing:'正在采集',
+  paused:'已暂停',
+  retrying:'等待重连',
+  reconnecting:'正在重连中...',
+  error:''
+})[phase.value] ?? phase.value)
 function startCollect() {
   const key = decryptKey.value.trim().toLowerCase()
   const dataDir = decryptDataDir.value.trim()
@@ -274,7 +287,7 @@ function recall() {
 function chooseMarket(group, select) {
   const next = select.value
   // Keep showing the last saved value until the server confirms the new binding.
-  select.value = group.lotteryCode || ''
+  select.value = group.lotteryCode || 'MACAU'
   return setGroup(group, {lotteryCode: next})
 }
 function setGroup(group,patch) {
@@ -294,7 +307,7 @@ function setGroup(group,patch) {
     } else if (!group && 'autoSubmit' in patch) {
       const opened = result.items.filter(g=>g.autoSubmit).length
       message.value = patch.autoSubmit
-        ? (opened ? `已为 ${opened} 个群开启整群自动录单（无彩种设置的群已跳过）。` : '没有设置彩种的群，无法开启自动录单，请先为各群选择彩种。')
+        ? (opened ? `已为 ${opened} 个群开启整群自动录单（未选择彩种的群默认澳门）。` : '没有可开启自动录单的群，请先刷新群列表。')
         : '已关闭全部整群自动录单。'
     }
   })
@@ -351,9 +364,10 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); silentReque
     <header class="inbox-heading">
       <div><h1>微信收件箱</h1><p>按业务员全名监听同名微信群。开启整群自动录单后，群内所有成员的合格文本均归该业务员。</p></div>
     </header>
+
     <section class="inbox-panel source-status" aria-label="微信同步状态">
       <div><strong>微信自动采集</strong>{{ ({sqlite:'本机明文库',callback:'本机事件回调',decrypt:'本机数据库自动监听',hook:'微信进程监听',car:'车载扫码',ipad:'iPad 扫码'})[channel] || '未配置消息源' }}</div>
-      <div>{{ wechatSync.wxid || '未确认微信身份' }} · {{ status }}</div>
+      <div>{{ wechatSync.wxid || '未确认微信身份' }}{{ status ? ' · ' + status : '' }}</div>
       <div class="panel-actions">
         <RouterLink v-if="qrChannel && running" to="/wechat-qr">查看扫码同步</RouterLink>
         <button v-if="channel && !running" class="button button-light" @click="qrChannel ? router.push('/wechat-qr?start=1') : startCollect()">{{ qrChannel ? '扫码连接' : '开始采集' }}</button>
@@ -398,7 +412,7 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); silentReque
         </div>
       </div>
       <p v-if="!wx" class="source-note">{{ savedAccounts.length ? '选择上方管理微信账号，设置已匹配群的彩种。这里只修改服务器设置，不代表微信在线。' : '还没有已发现的群，请在桌面端开始采集并匹配群名，再刷新匹配。' }}</p>
-      <p v-else class="source-note">先在对应群的「彩种归属」选择澳门、香港或港澳混合，保存后再开启「整群自动录单」。混合群每个片段都要注明地区。</p>
+      <p v-else class="source-note">未选择彩种的群默认按澳门处理；香港或港澳混合群请在「彩种归属」中明确选择。混合群每个片段都要注明地区。</p>
       <p class="source-note">原文写明玩法时优先用原文。未写时使用群默认玩法；选择“仅按原文”时，缺少玩法的消息留待审核。修改默认玩法后需重新开启自动录单。</p>
       <div class="watch-scroll">
         <table class="watch-table">
@@ -406,13 +420,13 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); silentReque
           <tbody><tr v-for="g in visibleGroups" :key="g.salespersonId" :class="{chosen:selectedPerson===g.salespersonId}">
             <td><button class="person-link" :title="g.group_id || '点击筛选收件'" :aria-pressed="selectedPerson===g.salespersonId" @click="selectedPerson=selectedPerson===g.salespersonId?'':g.salespersonId">{{ g.group_name }}</button></td>
             <td><span class="match" :data-match="g.matchStatus">{{ matchNames[g.matchStatus] }}</span></td>
-            <td><label class="market-binding"><select :value="g.lotteryCode || ''" :aria-label="`${g.group_name} 彩种归属`" :disabled="busy || !wx || !g.group_id" @change="chooseMarket(g,$event.target)"><option value="">请选择彩种</option><option value="MACAU">澳门</option><option value="HONGKONG">香港</option><option value="MIXED">港澳混合（逐条注明）</option></select></label></td>
+            <td><label class="market-binding"><select :value="g.lotteryCode || 'MACAU'" :aria-label="`${g.group_name} 彩种归属`" :disabled="busy || !wx || !g.group_id" @change="chooseMarket(g,$event.target)"><option value="">请选择彩种</option><option value="MACAU">澳门</option><option value="HONGKONG">香港</option><option value="MIXED">港澳混合（逐条注明）</option></select></label></td>
             <td><label class="market-binding"><select :value="g.fallbackPlayCode || ''" :aria-label="`${g.group_name} 默认玩法`" :disabled="busy || !wx || !g.group_id || !canReview" @change="setGroup(g,{fallbackPlayCode:$event.target.value || null})">
               <option value="">仅按原文</option>
               <optgroup v-for="(names,group) in playGroups" :key="group" :label="group"><option v-for="name in names" :key="name" :value="playCodes[name]">{{ name }}</option></optgroup>
             </select></label></td>
             <td><button role="switch" class="toggle" :aria-label="`${g.group_name} 监听`" :aria-checked="g.mode==='enabled'" :disabled="busy || !wx" @click="setGroup(g,{mode:g.mode==='enabled'?'paused':'enabled'})">{{ g.mode==='enabled'?'开启':'关闭' }}</button></td>
-            <td><button role="switch" class="toggle" :aria-label="`${g.group_name} 整群自动录单`" :aria-checked="!!g.autoSubmit" :disabled="busy || !wx || !g.group_id || !g.lotteryCode || (!g.autoSubmit && !canReview)" @click="setGroup(g,{autoSubmit:!g.autoSubmit})">{{ g.autoSubmit?'开启':g.group_id && !g.lotteryCode?'先选彩种':'关闭' }}</button></td>
+            <td><button role="switch" class="toggle" :aria-label="`${g.group_name} 整群自动录单`" :aria-checked="!!g.autoSubmit" :disabled="busy || !wx || !g.group_id || (!g.autoSubmit && !canReview)" @click="setGroup(g,{autoSubmit:!g.autoSubmit})">{{ g.autoSubmit?'开启':'关闭' }}</button></td>
             <td>{{ g.received || 0 }}</td><td>{{ g.recorded || 0 }}</td><td>{{ g.failed || 0 }}</td>
           </tr></tbody>
         </table>

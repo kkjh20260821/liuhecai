@@ -54,8 +54,8 @@ $marketRoot->update(function(array $state):array{
 $marketWatch=array_values(array_filter($marketService->discover(['wx_account'=>'market-wx','rooms'=>[['group_id'=>'market@chatroom','group_name'=>'示例业务员一']], 'startedAt'=>time()-10800],'sqlite')['items'],fn($g)=>$g['salespersonId']==='1'))[0];
 inbox_check($marketService->bindings()['wechatAccounts']===['market-wx'],'网页版可选择当前业务账号已发现群的微信账号');
 $marketSettings=fn($watch,$patch)=>array_values(array_filter($marketService->saveGroup(array_replace(array_intersect_key($watch,array_flip(['wx_account','salespersonId','group_id','generation'])),$patch))['items'],fn($g)=>$g['salespersonId']==='1'))[0];
-try { $marketSettings($marketWatch,['autoSubmit'=>true]); throw new RuntimeException('enabled unconfigured market'); }
-catch(app\support\QuickParseException $e) { inbox_check($e->errorCode==='WECHAT_LOTTERY_REQUIRED','未配置彩种时拒绝开启整群自动录单'); }
+$marketWatch=$marketSettings($marketWatch,['autoSubmit'=>true]);
+inbox_check($marketWatch['autoSubmit']&&$marketWatch['lotteryCode']==='MACAU','未配置彩种时默认澳门并开启整群自动录单');
 $marketWatch=$marketSettings($marketWatch,['lotteryCode'=>'MACAU']);
 $marketWatch=$marketSettings($marketWatch,['autoSubmit'=>true]);
 $marketWorker=new app\support\QuickTaskService($marketAccount);
@@ -96,8 +96,8 @@ $missingRegion=$marketIngest('9000000000000000005','特码 06 各0.1');
 inbox_check($missingRegion['status']==='FAILED'&&$missingRegion['errorCode']==='WECHAT_REGION_REQUIRED','港澳混合缺少地区标注时拒绝自动录单');
 $marketWatch=$marketSettings($marketWatch,['lotteryCode'=>null]);
 inbox_check(!$marketWatch['autoSubmit']&&$marketWatch['lotteryCode']===null,'清除群彩种时同步关闭自动录单');
-try { $marketSettings($marketWatch,['autoSubmit'=>true]); throw new RuntimeException('re-enabled unconfigured market'); }
-catch(app\support\QuickParseException $e) { inbox_check($e->errorCode==='WECHAT_LOTTERY_REQUIRED','清除归属后仍禁止自动录单'); }
+$marketWatch=$marketSettings($marketWatch,['autoSubmit'=>true]);
+inbox_check($marketWatch['autoSubmit']&&$marketWatch['lotteryCode']==='MACAU','清除归属后重新开启自动录单默认澳门');
 
 $service->saveBinding(['wx_account'=>'wxid_self','group_id'=>'auto@chatroom','sender_id'=>'wxid_auto','salespersonId'=>'1','enabled'=>true,'autoSubmit'=>true]);
 $discover=fn($rooms)=>$service->discover(['wx_account'=>'wxid_self','rooms'=>$rooms,'startedAt'=>time()-10800],'sqlite')['items'];
@@ -115,11 +115,11 @@ inbox_check($manualFirst['status']==='PENDING' && $manualFirst['salespersonId']=
 inbox_check(!in_array('disabled-person',array_column($list,'salespersonId'),true),'停用业务员不监听');
 try { $service->ingest(array_replace($autoMsg,['msg_id'=>'201','watchGeneration'=>$watch['generation'],'watchOwner'=>'2']),'callback');throw new RuntimeException('accepted other owner'); }
 catch (app\support\QuickParseException $e){inbox_check($e->errorCode==='GROUP_INACTIVE','禁止待发消息转给同名新业务员');}
-try { $settings($watch,['autoSubmit'=>true]); throw new RuntimeException('enabled auto-submit without a market'); }
-catch(app\support\QuickParseException $e) { inbox_check($e->errorCode==='WECHAT_LOTTERY_REQUIRED','旧群未配置彩种不能自动录单'); }
+$watch=$settings($watch,['autoSubmit'=>true]);
+inbox_check($watch['autoSubmit']&&$watch['lotteryCode']==='MACAU','旧群未配置彩种时自动录单默认澳门');
 $watch=$settings($watch,['lotteryCode'=>'MACAU']);
 $bulk=$service->saveGroup(['wx_account'=>'wxid_self','all'=>true,'autoSubmit'=>true])['items'];
-inbox_check($find($bulk,'1')['autoSubmit'] && count(array_filter($bulk,fn($g)=>$g['autoSubmit']))===1,'批量开启只处理已配置彩种的群');
+inbox_check($find($bulk,'1')['autoSubmit'] && $find($bulk,'1')['lotteryCode']==='MACAU','批量开启未配置群默认澳门');
 $bulk=$service->saveGroup(['wx_account'=>'wxid_self','all'=>true,'autoSubmit'=>false])['items'];
 inbox_check(!array_filter($bulk,fn($g)=>$g['autoSubmit']),'批量关闭后没有群自动录单');
 $watch=$settings($find($bulk,'1'),['autoSubmit'=>true]);
