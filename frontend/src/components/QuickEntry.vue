@@ -18,8 +18,8 @@ const imageSeen=new Map()
 const clipboardEnabled = ref(false), clipboardConnecting = ref(false), clipboardStatus = ref('已停用剪贴板监控'), dragging = ref(false)
 const canAutoProcess = computed(() => identity.account?.permissions?.includes('AUTO_PROCESS'))
 const canImageProcess = computed(() => canAutoProcess.value&&identity.account?.permissions?.includes('IMAGE_BET'))
-const hidden = new Set(JSON.parse(sessionStorage.getItem('dfh:hiddenTasks') || '[]')), seen = new Map(), timers = new Set()
-function persistHidden() { try { sessionStorage.setItem('dfh:hiddenTasks', JSON.stringify([...hidden].slice(-200))) } catch {} }
+const hidden = new Set(JSON.parse(localStorage.getItem('dfh:hiddenTasks') || '[]')), seen = new Map(), timers = new Set()
+function persistHidden() { try { localStorage.setItem('dfh:hiddenTasks', JSON.stringify([...hidden].slice(-200))) } catch {} }
 let pollTimer, clipboardTimer, disposed = false, polling = 0, intent = null, generation = 0, latestTaskId = null, intakeVersion = 0
 const visibleTasks = computed(() => tasks.value.filter(task => !hidden.has(task.taskId)))
 const labels = { PENDING: '等待处理', PROCESSING: '正在解析', PREVIEW: '解析完成', SUCCESS: '已入单', FAILED: '处理失败', CANCELLED: '已取消' }

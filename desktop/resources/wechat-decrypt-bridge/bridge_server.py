@@ -1328,12 +1328,20 @@ class Bridge:
                 if not reader.handle:
                     details["module_error"] = "OpenProcess failed"
                     scan_rows.append(details)
+                    log(f"⚠️ pid={pid} OpenProcess 失败: {reader.open_error}")
                     continue
+                log(f"🔎 pid={pid} 开始扫描内存密钥 (generation={account['generation']})")
                 if account["generation"] == "3x":
                     keys = find_keys_3x(reader, probe)
                     details["legacy_matches"] = len(keys)
+                    log(f"   legacy_matches={len(keys)}")
                 else:
                     keys = find_keys_4x(reader, probe, details)
+                    log(f"   module={details.get('module')} candidates={details.get('candidates')} "
+                        f"salt_hits={details.get('salt_hits')} xor_hits={details.get('xor_hits')} "
+                        f"private_scan_complete={details.get('private_scan_complete')} "
+                        f"private_budget_exhausted={details.get('private_budget_exhausted')} "
+                        f"module_error={details.get('module_error')} keys_found={len(keys)}")
                 scan_rows.append(details)
                 for key in keys:
                     profile = self.profile or (PROFILE_3X if account["generation"] == "3x" else PROFILE_4X)
@@ -1374,8 +1382,7 @@ class Bridge:
             self.scan_code = "KEY_SCAN_MISS"
             self.scan_note = "微信进程可读但未找到可校验密钥，请检查微信版本和采集端权限"
         log(self.scan_note)
-
-    def inject_key(self, key_hex: str, account_id: str = "") -> bool:
+        log(f"🔍 扫描详情: {json.dumps(self.scan_details, ensure_ascii=False, default=str)}")
         """Accept an operator-provided 64-hex key, verified against the probe db.
 
         Usable BEFORE /start succeeds: the account context may come from the

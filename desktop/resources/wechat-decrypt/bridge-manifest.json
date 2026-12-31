@@ -1,8 +1,8 @@
 {
-  "version": "0.2.2",
+  "version": "local",
   "python": "3.12",
   "sha256": {
-    "bridge_server.exe": "1aa1214e34449b1a2fe6a79db855b48c65ae3e073e264f11ad03b9dc52bb6dcd"
+    "bridge_server.exe": "758ccbcb4f1e0098f2942e750340b381f5861c317c2d01ba27eb60ce235cd6da"
   },
   "entry": {
     "cmd": "bridge_server.exe",
