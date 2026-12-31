@@ -1,7 +1,7 @@
 import { shallowRef, watch } from 'vue'
 import { identity } from './account'
 export const wechatBridge = window.dafuhaoClient?.wechat
-const empty = () => ({ phase:'idle',service:{state:'unknown'},qr:null,wxid:'',messages:[],delivered:0,deliveryPending:0,deliveryFailed:0,errors:[],lastSync:0,configurationError:'',error:'',errorCode:'',diagnostics:null })
+const empty = () => ({ phase:'idle',service:{state:'unknown'},qr:null,wxid:'',messages:[],delivered:0,deliveryPending:0,deliveryFailed:0,errors:[],lastSync:0,configurationError:'',error:'',errorCode:'',diagnostics:null,bindingView:null })
 export const wechatSync = shallowRef(empty())
 const owner = () => !identity.account?.trialExpired && identity.account?.permissions?.includes('WECHAT_AUTOMATION') ? String(identity.account.id) : null
 function accept(view) {
@@ -25,4 +25,10 @@ if (wechatBridge) {
     if (previous) await wechatFlow.stop()
     if (account) await wechatFlow.refresh()
   }, {flush:'sync',immediate:true})
+  // 3.0.83: Binding view changes for decrypt channel
+  if (typeof wechatBridge.onLocalBindingViewChanged === 'function') {
+    wechatBridge.onLocalBindingViewChanged((view) => {
+      wechatSync.value = { ...wechatSync.value, bindingView: view }
+    })
+  }
 }

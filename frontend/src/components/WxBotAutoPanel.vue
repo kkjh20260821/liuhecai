@@ -26,14 +26,9 @@ const groups = ref([])
 const today = ref({})
 const groupsLoading = ref(false)
 
-// 解密密钥 / 数据目录（decrypt 通道枚举账号时用，可选）
+// 解密密钥 / 数据目录（decrypt 通道可选）
 const decryptKey = ref('')
 const decryptDataDir = ref('')
-
-// Hook 注入日志（可折叠调试面板）
-const hookLogs = ref([])
-const showLogs = ref(false)
-let hookLogUnsubscribe = null
 
 // 状态文案：hook 通道与 decrypt 通道区分展示
 const statusLabel = computed(() => {
@@ -79,27 +74,16 @@ async function startLocalMonitor(selectedAccount) {
   if (running.value) return
   error.value = ''
   message.value = ''
-  // 全自动方案3：强制走 hook 注入通道（injector.exe + 127.0.0.1:5002 回调），
-  // 对标 3.0.83 的本机监听机制。
-  const payload = { mode: 'hook' }
+  const payload = {}
   if (selectedAccount?.wxid) payload.wxid = selectedAccount.wxid
   else if (selectedAccount?.id) payload.wxid = selectedAccount.id
-  // 保留 key / dataDir（decrypt 枚举账号时用，hook 本身不需要但透传无害）
   const key = decryptKey.value.trim().toLowerCase()
   const dataDir = decryptDataDir.value.trim()
   if (key) payload.key = key
   if (dataDir) payload.dataDir = dataDir
 
-  // 订阅注入日志（IPC desktop:wechat:hook-log → preload onHookLog）
-  if (typeof window.dafuhaoClient?.wechat?.onHookLog === 'function' && !hookLogUnsubscribe) {
-    hookLogUnsubscribe = window.dafuhaoClient.wechat.onHookLog(msg => {
-      hookLogs.value.unshift(String(msg))
-      if (hookLogs.value.length > 100) hookLogs.value.length = 100
-    })
-  }
-
   try {
-    await wechatFlow.start(payload)
+    await wechatFlow.start(Object.keys(payload).length ? payload : undefined)
   } catch (err) {
     error.value = err.message
   }
@@ -108,7 +92,6 @@ async function startLocalMonitor(selectedAccount) {
 async function handleStart() {
   if (running.value) return
   error.value = ''
-  hookLogs.value = []
   // 拉账号列表，多个弹选择框，单个直接启动
   await loadAccounts()
   if (availableAccounts.value.length > 1) {
@@ -163,11 +146,7 @@ onMounted(() => { if (wxid.value) loadGroups() })
 
 let statsTimer = null
 onMounted(() => { statsTimer = setInterval(() => { if (wxid.value && !document.hidden) loadGroups() }, 8000) })
-onBeforeUnmount(() => {
-  clearInterval(statsTimer)
-  hookLogUnsubscribe?.()
-  hookLogUnsubscribe = null
-})
+onBeforeUnmount(() => { clearInterval(statsTimer) })
 </script>
 
 <template>
@@ -255,16 +234,6 @@ onBeforeUnmount(() => {
       @close="accountDialog = false"
       @refresh="loadAccounts"
     />
-
-    <!-- 注入日志（可折叠，调试用） -->
-    <div v-if="hookLogs.length" class="wxbot-logs">
-      <button class="wxbot-logs-toggle" @click="showLogs = !showLogs">
-        {{ showLogs ? '▾' : '▸' }} 注入日志 ({{ hookLogs.length }})
-      </button>
-      <div v-if="showLogs" class="wxbot-logs-body">
-        <div v-for="(log, i) in hookLogs" :key="i" class="wxbot-log-line">{{ log }}</div>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -353,16 +322,4 @@ onBeforeUnmount(() => {
 .wxbot-toggle:not(:disabled):hover { border-color: #1d75d5; color: #1d75d5; }
 .wxbot-toggle--on { background: #edf5ff; border-color: #1d75d5; color: #1d75d5; }
 .wxbot-toggle:disabled { opacity: .5; cursor: not-allowed; }
-
-/* 注入日志 */
-.wxbot-logs { border: 1px solid #e3eaf2; border-radius: 8px; background: #f8fafc; }
-.wxbot-logs-toggle {
-  width: 100%; padding: 8px 12px; border: 0; background: none; cursor: pointer;
-  font-size: 12px; font-weight: 700; color: #5a6a7a; text-align: left;
-}
-.wxbot-logs-body {
-  max-height: 180px; overflow-y: auto; padding: 4px 12px 10px;
-  font-family: Consolas, Menlo, monospace; font-size: 11px;
-}
-.wxbot-log-line { padding: 1px 0; color: #47566a; word-break: break-all; }
 </style>

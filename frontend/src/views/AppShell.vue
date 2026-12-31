@@ -9,6 +9,7 @@ import AccountDialogs from '../components/AccountDialogs.vue'
 import AnnouncementHost from '../components/AnnouncementHost.vue'
 import DownlineWalletDialog from '../components/DownlineWalletDialog.vue'
 import HelpIcon from '../components/HelpIcon.vue'
+import AutoSubmitFloatingWindow from '../components/AutoSubmitFloatingWindow.vue'
 import '../shell.css'
 import '../account-center.css'
 import { identity, setAccount } from '../state/account'
@@ -144,5 +145,7 @@ function openLogout() { settingsOpen.value = false; accountDialogs.value?.openLo
     <div v-if="toast" class="toast-message" role="status">{{ toast }} <button aria-label="关闭提示" @click="toast=''">×</button></div>
     <AccountDialogs :key="identity.account?.id" ref="accountDialogs" @entry-saved="toast='入口口令已更新，下次登录请使用新口令'" />
     <DownlineWalletDialog v-if="!expired" ref="walletDialog" @transferred="transferred" />
+    <!-- 全自动采集悬浮窗：有权限且采集中时常驻显示 -->
+    <AutoSubmitFloatingWindow v-if="!expired" />
   </div>
 </template>
