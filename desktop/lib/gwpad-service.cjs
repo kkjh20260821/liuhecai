@@ -206,7 +206,17 @@ class GwpadService {
     }
   }
 
-  async sync(wxid) {
+  identity() {
+    const connection = this.connection
+    if (!connection || !connection.wxid) {
+      const err = new Error('微信 ipad 节点未登录或尚未完成身份确认')
+      err.code = 'WECHAT_OFFLINE'
+      throw err
+    }
+    return connection.wxid
+  }
+
+  async sync(wxid, cursor) {
     const connection = this.active()
     if (!connection.wxid || wxid !== connection.wxid) throw providerError('请先完成当前微信扫码登录')
     if (Date.now() >= connection.nextStatusAt) {
@@ -227,7 +237,7 @@ class GwpadService {
     if (connection.failure) { const error=connection.failure; connection.failure=null; throw error }
     const messages = connection.messages
     connection.messages = []
-    return { success: true, wxid, messages }
+    return { success: true, wxid, cursor: cursor ?? 0, messages }
   }
 
   stop() {

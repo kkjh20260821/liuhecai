@@ -6,12 +6,12 @@
   "author": "Dafuhao",
   "main": "main.cjs",
   "scripts": {
-    "postinstall": "node node_modules/electron/install.js",
+    "postinstall": "node node_modules/electron/install.js && node scripts/patch-nsis-template.cjs",
     "build:renderer": "node scripts/build-renderer.cjs",
     "start": "electron .",
     "dev": "npm run build:renderer && electron .",
     "pack": "npm run build:renderer && electron-builder --win --x64 --dir",
-    "dist": "npm run build:renderer && electron-builder --win nsis portable --x64 && node tests/verify-package.cjs setup && node tests/verify-package.cjs portable && node scripts/release-manifest.cjs",
+    "dist": "node scripts/patch-nsis-template.cjs && npm run build:renderer && electron-builder --win nsis --x64 && node scripts/verify-nsis-build.cjs && electron-builder --win portable --x64 && node scripts/wrap-installer.cjs && node tests/verify-package.cjs setup && node tests/verify-package.cjs portable && node scripts/release-manifest.cjs && node -e \"const os=require('os'),p=require('path'),fs=require('fs');try{fs.readdirSync(os.tmpdir()).filter(n=>n.startsWith('dfh-dec-exit-')).forEach(n=>{try{fs.rmSync(p.join(os.tmpdir(),n),{recursive:true,force:true})}catch{}});}catch{}\"",
     "test": "node --test tests/*.test.cjs",
     "test:release": "node --test tests/protocol.test.cjs tests/gwpad-service.test.cjs tests/wxauto-service.test.cjs tests/wechat-delivery-queue.test.cjs tests/source-lifecycle.test.cjs tests/hook-source.test.cjs tests/hook-holdback.test.cjs tests/hook-composition.test.cjs tests/decrypt-source.test.cjs tests/decrypt-recall.test.cjs tests/decrypt-spawn-error.test.cjs tests/recall-target.test.cjs",
     "test:smoke": "node tests/electron-smoke.cjs",
@@ -30,6 +30,8 @@
       "resources/wechat-decrypt/**",
       "resources/wechat-decrypt-bridge/**",
       "resources/wechat-hook/**",
+      "resources/go-service/**",
+      "resources/redis-service/**",
       "resources/wxauto/**"
     ],
     "extraResources": [
@@ -40,10 +42,22 @@
       {
         "from": "resources/wechat-decrypt-bridge",
         "to": "wechat-decrypt-bridge"
+      },
+      {
+        "from": "resources/wechat-hook",
+        "to": "wechat-hook"
+      },
+      {
+        "from": "resources/go-service",
+        "to": "go-service"
+      },
+      {
+        "from": "resources/redis-service",
+        "to": "redis-service"
       }
     ],
     "directories": {
-      "output": "D:/dfh-build-out"
+      "output": "release/0.2.2"
     },
     "files": [
       "main.cjs",
@@ -63,7 +77,6 @@
       "lib/wxauto-service.cjs",
       "pages/**",
       "assets/**",
-      "resources/**",
       "renderer/**",
       "defaults.json",
       "package.json"
@@ -77,6 +90,7 @@
       "signExecutable": false
     },
     "nsis": {
+      "include": "scripts/installer-kill-running.nsh",
       "artifactName": "Dafuhao-${version}-${arch}-setup.${ext}",
       "oneClick": false,
       "perMachine": false,

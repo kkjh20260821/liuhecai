@@ -15,6 +15,22 @@ const { PlainSource, CallbackSource, sourceConfig } = require('./lib/wechat-sour
 const { HookSource, detectWechatPath } = require('./lib/hook-source.cjs')
 const { DecryptSource } = require('./lib/decrypt-source.cjs')
 const defaults = require('./defaults.json')
+// 主进程日志落盘：排查打包版「开始采集」失败时前端看不到具体错误的问题。
+let _logFile = null
+function logToFile(args, level) {
+  try {
+    if (!_logFile) return
+    const line = `${new Date().toISOString()} [${level}] ${args.map(a => { try { return typeof a === 'string' ? a : JSON.stringify(a) } catch { return String(a) } }).join(' ')}\n`
+    fs.appendFileSync(_logFile, line)
+  } catch { /* 日志失败不能影响主流程 */ }
+}
+app.whenReady().then(() => {
+  try { _logFile = path.join(app.getPath('userData'), 'main-debug.log') } catch { /* ignore */ }
+})
+for (const level of ['log', 'warn', 'error']) {
+  const original = console[level].bind(console)
+  console[level] = (...args) => { original(...args); logToFile(args, level.toUpperCase()) }
+}
 const provider = process.env.DFH_WECHAT_PROVIDER?.trim().toLowerCase() || (process.env.DFH_DESKTOP_AUTO_SOURCE === '0' ? '' : 'decrypt')
 const DEFAULT_INGEST_KEY = 'dfh-local-collection-key-change-before-production-2026'
 const useCarProtocol = provider === 'car'

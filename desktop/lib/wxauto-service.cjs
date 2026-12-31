@@ -191,6 +191,8 @@ class WxAutoService {
     this.starting = null
     this.stopping = null
     this.controller = new AbortController()
+    // wxid confirmed at login; set by checkQr once the QR scan completes
+    this._wxid = ''
   }
 
   serviceDir() {
@@ -232,6 +234,22 @@ class WxAutoService {
   }
 
   status() { return { state: this.state, port: this.state === 'running' ? this.port : null, lastError: this.lastError, qrAdapterAvailable: true, loginVerified: false, channel: 'car' } }
+
+  /**
+   * WechatManager source contract: return the confirmed wxid.
+   * Throws WECHAT_OFFLINE (like PlainSource/DecryptSource) when not logged in.
+   */
+  identity() {
+    if (this.state !== 'running' || !this._wxid) {
+      throw safeError('WECHAT_OFFLINE', '微信协议服务未启动或尚未完成登录')
+    }
+    return this._wxid
+  }
+
+  /** ipad channel alias for getQrCar (WechatManager calls source.getQr() for ipad). */
+  async getQr() {
+    return this.getQrCar({ loginType: 'car' })
+  }
 
   start() {
     if (this.starting) return this.starting
@@ -304,24 +322,33 @@ class WxAutoService {
 
   async checkQr(uuid) {
     if (typeof uuid !== 'string' || !UUID.test(uuid)) throw safeError('WX_INVALID_INPUT', '二维码 UUID 无效')
-    return normalizeQr(await this.request(`/api/Login/LoginCheckQR?uuid=${encodeURIComponent(uuid)}`, {}))
+    const result = normalizeQr(await this.request(`/api/Login/LoginCheckQR?uuid=${encodeURIComponent(uuid)}`, {}))
+    // Persist the wxid the moment the scan confirms it so identity() works immediately
+    if (result.wxid && typeof result.wxid === 'string') this._wxid = result.wxid
+    return result
   }
 
-  async sync(wxid) {
+  /**
+   * WechatManager source contract: sync(wxid, cursor) → { wxid, cursor, messages, success }.
+   * cursor is not meaningful for the chatbot (it uses server-side heartbeat state),
+   * so we forward it unchanged and treat every Sync call as an incremental pull.
+   */
+  async sync(wxid, cursor) {
     if (typeof wxid !== 'string' || !UUID.test(wxid)) throw safeError('WX_INVALID_INPUT', '微信账号 ID 无效')
-    // The shipped Sync controller decodes Wxid from JSON before account lookup.
     const value = await this.request(`/api/Msg/Sync?wxid=${encodeURIComponent(wxid)}`, { Wxid: wxid })
     const row = unwrapResponse(value) || {}
-    return { code: value?.code ?? value?.Code ?? null, success: value?.success ?? value?.Success ?? null,
+    const messages = normalizeMessages(row)
+    return { code: value?.code ?? value?.Code ?? null,
+      success: value?.success !== false && value?.Success !== false,
       message: typeof value?.message === 'string' ? value.message.slice(0, 500) : typeof value?.Message === 'string' ? value.Message.slice(0, 500) : '',
-      wxid, messages: normalizeMessages(row) }
+      wxid, cursor: cursor ?? 0, messages }
   }
 
   stop() {
     this.controller.abort(safeError('WX_CANCELLED', '微信协议操作已停止'))
     if (this.stopping) return this.stopping
     const children = [this.bot, this.redis]
-    this.bot = null; this.redis = null; this.state = 'stopped'; this.requestKey = ''
+    this.bot = null; this.redis = null; this.state = 'stopped'; this.requestKey = ''; this._wxid = ''
     this.stopping = Promise.all(children.filter(Boolean).map(child => new Promise(resolve => {
       if (!child.pid || child.exitCode !== null || child.signalCode !== null) { resolve(); return }
       const timer = setTimeout(() => { try { child.kill('SIGKILL') } catch {}; resolve() }, 3000)

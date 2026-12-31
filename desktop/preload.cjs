@@ -23,7 +23,26 @@ if (process.isMainFrame) {
       stop: () => invokeWechat('stop'),
       saveDir: dir => ipcRenderer.invoke('desktop:wechat:saveDir', dir).catch(error => {
         throw new Error(String(error?.message || '保存失败').replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''))
-      })
+      }),
+      // 枚举本机微信账号列表（供全自动多账号选择弹框使用）
+      listAccounts: () => invokeWechat('listAccounts'),
+      // 全自动（方案3 本机监听）辅助接口
+      detectWechatPath: () => invokeWechat('detectPath'),
+      checkHookTools: () => invokeWechat('checkHookTools'),
+      onHookLog: callback => {
+        if (typeof callback !== 'function') return () => {}
+        const handler = (_event, value) => callback(value)
+        ipcRenderer.on('desktop:wechat:hook-log', handler)
+        return () => ipcRenderer.removeListener('desktop:wechat:hook-log', handler)
+      },
+      // 3.0.83: Binding view APIs
+      readLocalBindingView: () => invokeWechat('readLocalBindingView'),
+      onLocalBindingViewChanged: callback => {
+        if (typeof callback !== 'function') return () => {}
+        const handler = (_event, view) => callback(view)
+        ipcRenderer.on('desktop:wechat:local-binding-view-changed', handler)
+        return () => ipcRenderer.removeListener('desktop:wechat:local-binding-view-changed', handler)
+      }
     })
   })
   contextBridge.exposeInMainWorld('dafuhaoSetup', {
