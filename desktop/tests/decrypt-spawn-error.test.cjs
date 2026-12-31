@@ -6,7 +6,38 @@ const { strict: assert } = require('node:assert')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { DecryptSource } = require('../lib/decrypt-source.cjs')
+const { DecryptSource, bridgeCommand, pythonAvailable, isStorePythonAliasEvidence } = require('../lib/decrypt-source.cjs')
+
+test('store-python alias probe result is treated as unavailable python', () => {
+  // pythonAvailable must reject the Windows Store app-execution alias: a
+  // stub that reports productid=... output (or exit 9009) even when its
+  // simple probe happens to exit 0, otherwise packaged-exe-less machines
+  // spawn the stub and surface a confusing DECRYPT_BRIDGE_EXIT code=9009.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dfh-storealias-'))
+  const script = path.join(dir, 'bridge_server.py')
+  fs.writeFileSync(script, '# placeholder\n')
+  try {
+    // isStorePythonAliasEvidence must catch all Store-alias fingerprints.
+    assert.equal(isStorePythonAliasEvidence({ status: 9009, stdout: '', stderr: '' }), true,
+      'exit 9009 must be treated as Store alias')
+    assert.equal(isStorePythonAliasEvidence({ status: 0, stdout: 'dp/?productid=9NJ46SX7X90P', stderr: '' }), true,
+      'productid in stdout must be treated as Store alias')
+    assert.equal(isStorePythonAliasEvidence({ status: 0, stdout: '', stderr: 'Python was not found' }), true,
+      '"Python was not found" in stderr must be treated as Store alias')
+    assert.equal(isStorePythonAliasEvidence({ status: 0, stdout: '', stderr: '' }), false,
+      'clean exit 0 must NOT be treated as Store alias')
+    assert.equal(isStorePythonAliasEvidence({ status: 1, stdout: '', stderr: '' }), false,
+      'exit 1 alone (e.g. missing Crypto) must NOT be treated as Store alias')
+    // pythonAvailable with an inherently-broken command must return false (exit 9009-like behaviour).
+    // Use a known nonexistent exe: on Windows it exits 9009 from cmd.exe context,
+    // but spawnSync with a missing exe raises or returns a non-zero status ≥ 1.
+    // The important contract: a true Store alias (exit 9009) must return false.
+    assert.equal(pythonAvailable('dfh-no-python-executable-at-all'), false,
+      'nonexistent python command must return false')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test('spawn ENOENT surfaces as DECRYPT_SPAWN_FAILED instead of crashing', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dfh-enoent-'))

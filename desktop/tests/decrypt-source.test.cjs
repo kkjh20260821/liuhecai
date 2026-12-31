@@ -66,7 +66,7 @@ test('bridgeCommand resolves exe override, script default and missing component'
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const exe = path.join(dir, 'bridge.exe')
   fs.writeFileSync(exe, 'MZ')
-  assert.deepEqual(bridgeCommand({ env: { DFH_WECHAT_DECRYPT_EXE: exe }, resourcesPath: dir, userDataPath: dir }), { cmd: exe, args: ['--port', '0'] })
+  assert.deepEqual(bridgeCommand({ env: { DFH_WECHAT_DECRYPT_EXE: exe }, resourcesPath: dir, userDataPath: dir }), { cmd: exe, args: ['--port', '0'], cmdType: 'exe' })
   assert.throws(() => bridgeCommand({ env: { DFH_WECHAT_DECRYPT_EXE: path.join(dir, 'nope.exe') }, resourcesPath: dir, userDataPath: dir }), error => error.code === 'DECRYPT_BRIDGE_MISSING')
   assert.throws(() => bridgeCommand({ env: {}, resourcesPath: dir, userDataPath: dir }), error => error.code === 'DECRYPT_BRIDGE_MISSING')
 })

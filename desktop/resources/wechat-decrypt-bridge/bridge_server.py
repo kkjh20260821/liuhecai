@@ -1191,6 +1191,7 @@ class Bridge:
         profile = PROFILE_3X if generation == "3x" else PROFILE_4X
         self.profile = profile
         roots = [os.path.join(directory, "Msg")] if generation == "3x" else [os.path.join(directory, "db_storage")]
+        deferred: list[tuple[str, str, str]] = []  # (src, rel, dst) for non-needed files
         for root in roots:
             for base, _dirs, files in os.walk(root):
                 for name in files:
@@ -1208,10 +1209,25 @@ class Bridge:
                             log(f"skip decrypt {rel}: no matching key")
                         continue
                     key, raw = resolved
-                    if decrypt_database(profile, key, src, dst, raw=raw):
-                        log(f"🔓 解密 {rel}")
-                    elif needed:
-                        log(f"skip decrypt {rel}: page decrypt failed")
+                    needed = name.lower() in {"contact.db", "session.db", "message_0.db", "micromsg.db"}
+                    if needed:
+                        if decrypt_database(profile, key, src, dst, raw=raw):
+                            log(f"🔓 解密 {rel}")
+                        else:
+                            log(f"skip decrypt {rel}: page decrypt failed")
+                    else:
+                        deferred.append((src, rel, dst, key, raw))
+
+        def _decrypt_deferred() -> None:
+            for src, rel, dst, key, raw in deferred:
+                if self.stop_event.is_set():
+                    break
+                if decrypt_database(profile, key, src, dst, raw=raw):
+                    log(f"🔓 [bg] 解密 {rel}")
+
+        if deferred:
+            t = threading.Thread(target=_decrypt_deferred, daemon=True)
+            t.start()
 
     def start(self, account_id: str, cache_only: bool = False) -> None:
         accounts = {row["id"]: row for row in self.accounts()}

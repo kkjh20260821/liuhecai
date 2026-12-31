@@ -685,6 +685,16 @@ class DecryptSource {
           this.wxid = selected.wxid || selected.label || this.wxid
         }
         if (status?.error) {
+          if (this._usedCacheOnly && status.error_code === 'CACHE_UNAVAILABLE') {
+            this.log('[bridge] 密钥缓存在 /status 中失效，回退到全量扫描')
+            this._usedCacheOnly = false
+            this._cachedAccountId = ''
+            clearStartupCache(this.userDataPath)
+            await this.request('/stop', { method: 'POST' })
+            started = await this.request('/start', { method: 'POST', body: { accountId: selected.id } })
+            if (!started?.ok) this._throwStartError(started)
+            continue
+          }
           if (this._usedCacheOnly) this._cachedAccountId = ''
           throw safeError(status.error_code || 'DECRYPT_STATE_ERROR', status.error)
         }

@@ -69,6 +69,9 @@ def build(python: str, version: str, publish: bool) -> int:
         # The bridge imports ctypes/sqlite3/http.server only from the stdlib plus
         # optional pycryptodome/zstandard — keep them included explicitly.
         "--include-package=Crypto",
+        "--noinclude-pytest-mode=nofollow",
+        "--noinclude-unittest-mode=nofollow",
+        "--nofollow-import-to=Crypto.SelfTest",
         "--include-package=zstandard",
         "--windows-console-mode=force",  # the desktop reads PORT=/WXDL1-READY from stdout
         str(BRIDGE_SRC),

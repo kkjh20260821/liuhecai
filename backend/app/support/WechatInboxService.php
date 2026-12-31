@@ -3,7 +3,7 @@ namespace app\support;
 
 final class WechatInboxService
 {
-    private const PAGE_SIZE = 50;
+    private const PAGE_SIZE = 20;
 
     public function __construct(private AccountStore $store, private string $owner) {}
 

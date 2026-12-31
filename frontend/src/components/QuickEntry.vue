@@ -18,7 +18,8 @@ const imageSeen=new Map()
 const clipboardEnabled = ref(false), clipboardConnecting = ref(false), clipboardStatus = ref('已停用剪贴板监控'), dragging = ref(false)
 const canAutoProcess = computed(() => identity.account?.permissions?.includes('AUTO_PROCESS'))
 const canImageProcess = computed(() => canAutoProcess.value&&identity.account?.permissions?.includes('IMAGE_BET'))
-const hidden = new Set(), seen = new Map(), timers = new Set()
+const hidden = new Set(JSON.parse(sessionStorage.getItem('dfh:hiddenTasks') || '[]')), seen = new Map(), timers = new Set()
+function persistHidden() { try { sessionStorage.setItem('dfh:hiddenTasks', JSON.stringify([...hidden].slice(-200))) } catch {} }
 let pollTimer, clipboardTimer, disposed = false, polling = 0, intent = null, generation = 0, latestTaskId = null, intakeVersion = 0
 const visibleTasks = computed(() => tasks.value.filter(task => !hidden.has(task.taskId)))
 const labels = { PENDING: '等待处理', PROCESSING: '正在解析', PREVIEW: '解析完成', SUCCESS: '已入单', FAILED: '处理失败', CANCELLED: '已取消' }
@@ -118,7 +119,7 @@ function reconcile(rows) {
     if (task.taskId === latestTaskId && task.status === 'SUCCESS') notice.value = `已入单：${task.betCount} 注，合计 ${Number(task.totalAmount).toFixed(2)}`
     if (task.orderId && ['SUCCESS', 'FAILED'].includes(task.status)) emit('recorded')
     if (['SUCCESS', 'CANCELLED'].includes(task.status)) {
-      const timer = setTimeout(() => { hidden.add(task.taskId); tasks.value = [...tasks.value]; timers.delete(timer) }, 1800)
+      const timer = setTimeout(() => { hidden.add(task.taskId); persistHidden(); tasks.value = [...tasks.value]; timers.delete(timer) }, 1800)
       timers.add(timer)
     }
   }
@@ -179,7 +180,7 @@ async function submit(options = {}) {
   finally { if (current === generation) busy.value = false }
 }
 function keydown(event) { if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.isComposing) { event.preventDefault(); submit() } }
-function dismiss(task) { hidden.add(task.taskId); tasks.value = [...tasks.value] }
+function dismiss(task) { hidden.add(task.taskId); persistHidden(); tasks.value = [...tasks.value] }
 function refresh() { load(true);loadImages(true) }
 watch([()=>identity.account?.id,()=>props.salespersonId],()=>{imageCase.value=null;imageCases.value=[];imageNotice.value=false;imageUploading.value=false;imageRetry.value=null;imageSeen.clear();nextTick(()=>loadImages(true))})
 watch(() => props.salespersonId, () => { generation++; busy.value = false; intent = null; tasks.value = []; notice.value = ''; error.value = ''; latestTaskId = null; load(true) })

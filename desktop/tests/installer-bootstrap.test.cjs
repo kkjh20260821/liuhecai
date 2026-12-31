@@ -54,3 +54,31 @@ test('installer bootstrap feeds NSIS a short ASCII temp directory', () => {
   assert.doesNotMatch(bootstrapSource, /DafuhaoInstaller/)
   assert.doesNotMatch(bootstrapSource, /Dafuhao-setup\.exe/)
 })
+
+test('installer bootstrap prefers verified short ASCII temp paths', () => {
+  assert.match(bootstrapSource, /bool asciiOnly = pass == 0/)
+  assert.match(bootstrapSource, /resolved\.Length > 120 \|\| !IsAscii\(resolved\)/)
+  assert.match(bootstrapSource, /throw new IOException\("找不到可写的短 ASCII 安装临时目录。/)
+  assert.doesNotMatch(bootstrapSource, /return workTempDirectory\.TrimEnd/)
+})
+
+test('installer bootstrap persists NSIS logs before removing its temp directory', () => {
+  assert.match(bootstrapSource, /PersistNsisLog\(workDirectory, tempDirectory\)/)
+  assert.match(bootstrapSource, /installer-diagnostic\.log/)
+  assert.match(bootstrapSource, /nsis-log=not-found/)
+  assert.match(bootstrapSource, /Path\.Combine\(workDirectory, "dfh-nsis\.log"\)/)
+  assert.match(bootstrapSource, /File\.Exists\(source\)/)
+  assert.ok(bootstrapSource.indexOf('PersistNsisLog(workDirectory, tempDirectory)') < bootstrapSource.indexOf('RemoveWorkDirectory(workDirectory)'))
+  assert.match(bootstrapSource, /nsis-failure-work=/)
+  assert.match(bootstrapSource, /File\.Delete\(installer\)/)
+})
+
+test('installer bootstrap avoids undocumented NSIS arguments', () => {
+  assert.doesNotMatch(bootstrapSource, /WithNsisLog|dfh-nsis-runtime|\/LOG=/)
+})
+
+test('installer bootstrap terminates legacy Chinese-named app before NSIS', () => {
+  assert.match(bootstrapSource, /KillLegacyProcesses\(tempDirectory\)/)
+  assert.match(bootstrapSource, /"大富豪\.exe"/)
+  assert.match(bootstrapSource, /bootstrap-taskkill image=/)
+})

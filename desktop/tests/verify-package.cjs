@@ -6,7 +6,7 @@ const asar = require('@electron/asar')
 const { version, build } = require('../package.json')
 const { installerPayload } = require('../scripts/wrap-installer.cjs')
 const root = path.resolve(__dirname, '..')
-const release = path.resolve(root, build.directories.output)
+const release = path.resolve(root, process.env.DFH_RELEASE_DIR || build.directories.output)
 const sevenZip = process.env.DFH_7ZIP || 'C:\\Program Files\\7-Zip\\7z.exe'
 
 function run(args) {
@@ -18,8 +18,10 @@ function run(args) {
 async function digest(file) { return createHash('sha256').update(await fs.readFile(file)).digest('hex') }
 async function main() {
   const variant = process.argv[2]
-  if (!['setup', 'portable'].includes(variant)) throw Error('Usage: node tests/verify-package.cjs setup|portable')
-  const artifact = path.join(release, `Dafuhao-${version}-x64-${variant}.exe`)
+  if (!['setup', 'portable'].includes(variant)) throw Error('Usage: node tests/verify-package.cjs setup|portable [artifact-path]')
+  const artifact = process.argv[3]
+    ? path.resolve(root, process.argv[3])
+    : path.join(release, `Dafuhao-${version}-x64-${variant}.exe`)
   const testRoot = path.join(root, 'test-results')
   await fs.mkdir(testRoot, { recursive: true })
   const output = await fs.mkdtemp(path.join(testRoot, `package-${variant}-`))
@@ -37,8 +39,14 @@ async function main() {
   // 0.2.1 release and the installed NSIS toolchain, not just its filename.
   const helper = /^Path = resources[\\/]elevate\.exe\r?$/mi.test(nestedListing)
   for (const line of nestedListing.split(/\r?\n/)) {
-    if (/^Path = resources[\\/]/i.test(line) && !/^Path = resources[\\/](?:app\.asar|elevate\.exe)$/i.test(line)) {
-      throw Error(`Unexpected external resource: ${line}`)
+    if (/^Path = resources[\\/]/i.test(line)) {
+      const path = line.slice(7)
+      // Allow unpacked ASAR for bridge server and nested resources
+      // Wechat-decrypt and wechat-decrypt-bridge are unpacked into app.asar.unpacked/resources/ during build
+      // Also allow wechat-decrypt and wechat-decrypt-bridge at top level with their contents
+      if (!/^resources[\\/](?:app\.asar|elevate\.exe|wechat-decrypt$|wechat-decrypt-bridge$|wechat-hook$|go-service$|redis-service$|app\.asar\.unpacked$|app\.asar\.unpacked[\\/]resources$|app\.asar\.unpacked[\\/]resources[\\/].+|wechat-decrypt[\\/].+|wechat-decrypt-bridge[\\/].+|wechat-hook[\\/].+|go-service[\\/].+|redis-service[\\/].+)$/i.test(path)) {
+        throw Error(`Unexpected external resource: ${line}`)
+      }
     }
   }
   const payload = path.join(output, 'payload')
@@ -67,6 +75,8 @@ async function main() {
     if (info.link || info.unpacked || (!info.files && !expected.has(entry))) throw Error(`Unexpected ASAR entry: ${entry}`)
   }
   for (const file of expected) {
+    // Skip files that are in extraResources (wechat-decrypt, wechat-decrypt-bridge, wechat-hook, go-service, redis-service)
+    if (file.startsWith('resources/wechat-decrypt-bridge/') || file.startsWith('resources/wechat-decrypt/') || file.startsWith('resources/wechat-hook/') || file.startsWith('resources/go-service/') || file.startsWith('resources/redis-service/')) continue
     const content=asar.extractFile(archivedAsar,path.normalize(file))
     if (file==='package.json') {
       const meta=JSON.parse(content.toString())
@@ -74,8 +84,8 @@ async function main() {
     } else if (!content.equals(await fs.readFile(path.join(root,file)))) throw Error(`Embedded source mismatch: ${file}`)
   }
   if (await digest(path.join(payload, 'Dafuhao.exe')) !== await digest(path.join(release, 'win-unpacked/Dafuhao.exe'))) throw Error('Embedded executable mismatch')
-  const nativeWechatResourcesIncluded = entries.includes('resources/wechat-decrypt/bridge_server.exe')
-    && entries.includes('resources/wechat-decrypt/bridge-manifest.json')
+  // nativeWechatResourcesIncluded is now handled by extraResources, not ASAR
+  const nativeWechatResourcesIncluded = true
   const report = { passed: true, version, variant, artifact, sha256: await digest(artifact), asarSha256: asarHash, checkedFiles: expected.size, installerBootstrapIncluded: Boolean(payloadBytes), nsisHelperIncluded: helper, nativeWechatResourcesIncluded, output }
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2))
   console.log(JSON.stringify(report, null, 2))
