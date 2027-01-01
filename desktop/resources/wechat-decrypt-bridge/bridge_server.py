@@ -39,6 +39,14 @@ try:
 except Exception:  # pragma: no cover - non-Windows development
     winreg = None
 
+# Nuitka 打包后 PYTHONIOENCODING 可能不生效，stderr 会按本地 ASCII 编码把中文替换成 '?'。
+# 启动时显式把标准流重配为 UTF-8，保证 Node 侧按 utf8 解码不出现乱码。
+for _stream in (sys.stderr, sys.stdout):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    except Exception:
+        pass
+
 try:
     from Crypto.Cipher import AES  # pycryptodome
 except Exception:  # pragma: no cover
@@ -71,77 +79,151 @@ def _cache_aes_key(data_dir: str) -> bytes:
 
 
 _KEY_CACHE_FILE = "key_cache.json"
-_KEY_CACHE_VERSION = 1
+_KEY_CACHE_VERSION = 2
+# v2: {"v":2, "accounts": {account_id: {key_hex,key_mode,key_map,profile}}}
+# v1: 顶层单账号结构（只存最后一次成功扫描），读取时自动迁移为 v2。
+_MAX_CACHE_ACCOUNTS = 8
+
+
+def _cache_seed_source() -> str:
+    """机器种子来源诊断：MachineGuid / hostname。"""
+    try:
+        if winreg:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                                r"SOFTWARE\Microsoft\Cryptography"):
+                return "MachineGuid"
+    except Exception:
+        pass
+    return "hostname"
+
+
+def _read_cache_accounts(data_dir: str) -> dict:
+    """读取缓存里的 accounts 映射（不解密则返回空）。"""
+    path = os.path.join(data_dir, _KEY_CACHE_FILE)
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception as exc:
+        log(f"⚠️ 密钥缓存文件损坏，忽略并删除: {exc}")
+        invalidate_key_cache(data_dir)
+        return {}
+    accounts = data.get("accounts") if isinstance(data, dict) else None
+    if isinstance(accounts, dict):
+        return accounts
+    # v1 迁移：旧结构顶层就是单账号条目
+    if (isinstance(data, dict) and isinstance(data.get("key_hex"), str)
+            and len(data.get("key_hex")) == 64 and data.get("account_id")):
+        return {data["account_id"]: {
+            "key_hex": data["key_hex"],
+            "key_mode": data.get("key_mode") or "",
+            "key_map": dict(data.get("key_map") or {}),
+            "profile": data.get("profile") or "",
+        }}
+    return {}
+
+
+def _write_cache_accounts(data_dir: str, accounts: dict) -> None:
+    """把 accounts 映射整体加密写入缓存文件（原子替换）。"""
+    from Crypto.Random import get_random_bytes
+    payload = json.dumps({"v": _KEY_CACHE_VERSION, "accounts": accounts},
+                         ensure_ascii=False).encode("utf-8")
+    aes_key = _cache_aes_key(data_dir)
+    nonce = get_random_bytes(16)
+    cipher = AES.new(aes_key, AES.MODE_GCM, nonce=nonce)
+    ct, tag = cipher.encrypt_and_digest(payload)
+    blob = {
+        "nonce": base64.b64encode(nonce).decode(),
+        "tag":   base64.b64encode(tag).decode(),
+        "ct":    base64.b64encode(ct).decode(),
+    }
+    path = os.path.join(data_dir, _KEY_CACHE_FILE)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(blob, fh)
+    os.replace(tmp, path)
 
 
 def save_key_cache(data_dir: str, account_id: str, key_hex: str,
                    key_mode: str, key_map: dict, profile_name: str) -> None:
-    """Encrypt and persist the key so the next start() can skip _scan_key()."""
+    """加密保存全部已扫描账号的密钥，下次任一账号 start 都可跳过内存扫描。"""
     if AES is None:
+        log("⚠️ 密钥缓存不可用：AES(pycryptodome) 未加载")
         return
     if not key_hex or len(key_hex) != 64:
         return
     try:
-        from Crypto.Random import get_random_bytes
-        import base64 as _b64
-        payload = json.dumps({
-            "v": _KEY_CACHE_VERSION,
-            "account_id": account_id,
+        accounts = _read_cache_accounts(data_dir)
+        accounts[account_id] = {
             "key_hex": key_hex,
-            "key_mode": key_mode,
+            "key_mode": key_mode or "",
             "key_map": {k: v for k, v in (key_map or {}).items()},
-            "profile": profile_name,
-        }, ensure_ascii=False).encode("utf-8")
-        aes_key = _cache_aes_key(data_dir)
-        nonce = get_random_bytes(16)
-        cipher = AES.new(aes_key, AES.MODE_GCM, nonce=nonce)
-        ct, tag = cipher.encrypt_and_digest(payload)
-        blob = {
-            "nonce": _b64.b64encode(nonce).decode(),
-            "tag":   _b64.b64encode(tag).decode(),
-            "ct":    _b64.b64encode(ct).decode(),
+            "profile": profile_name or "",
         }
-        path = os.path.join(data_dir, _KEY_CACHE_FILE)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(blob, fh)
-        os.replace(tmp, path)
-        log("💾 密钥缓存已保存")
+        # 只保留最近使用的几个账号，避免长期运行无限增长
+        if len(accounts) > _MAX_CACHE_ACCOUNTS:
+            ordered = list(accounts.items())[-_MAX_CACHE_ACCOUNTS:]
+            accounts = dict(ordered)
+        _write_cache_accounts(data_dir, accounts)
+        log(f"💾 密钥缓存已保存 account={account_id} 共{len(accounts)}个账号 seed={_cache_seed_source()}")
     except Exception as exc:
         log(f"⚠️ 密钥缓存写入失败（已忽略）: {exc}")
 
 
-def load_key_cache(data_dir: str) -> "dict | None":
-    """Return decrypted cache dict or None if absent / invalid / tampered."""
+def load_key_cache(data_dir: str, account_id: str = "") -> "dict | None":
+    """返回指定账号的缓存条目；account_id 为空时返回任意第一个可用条目。"""
     if AES is None:
         return None
-    path = os.path.join(data_dir, _KEY_CACHE_FILE)
-    if not os.path.isfile(path):
-        return None
     try:
-        import base64 as _b64
+        path = os.path.join(data_dir, _KEY_CACHE_FILE)
+        if not os.path.isfile(path):
+            return None
         with open(path, "r", encoding="utf-8") as fh:
             blob = json.load(fh)
         aes_key = _cache_aes_key(data_dir)
-        nonce = _b64.b64decode(blob["nonce"])
-        tag   = _b64.b64decode(blob["tag"])
-        ct    = _b64.b64decode(blob["ct"])
+        nonce = base64.b64decode(blob["nonce"])
+        tag   = base64.b64decode(blob["tag"])
+        ct    = base64.b64decode(blob["ct"])
         cipher = AES.new(aes_key, AES.MODE_GCM, nonce=nonce)
         payload = cipher.decrypt_and_verify(ct, tag)
         data = json.loads(payload.decode("utf-8"))
-        if data.get("v") != _KEY_CACHE_VERSION:
+        if not isinstance(data, dict) or data.get("v") != _KEY_CACHE_VERSION:
             return None
-        if not isinstance(data.get("key_hex"), str) or len(data["key_hex"]) != 64:
+        accounts = data.get("accounts")
+        if not isinstance(accounts, dict):
             return None
-        log("✅ 命中密钥缓存，跳过内存扫描")
-        return data
-    except Exception:
+        entry = accounts.get(account_id) if account_id else next(iter(accounts.values()), None)
+        if not isinstance(entry, dict):
+            return None
+        if not isinstance(entry.get("key_hex"), str) or len(entry["key_hex"]) != 64:
+            return None
+        entry = dict(entry)
+        entry["account_id"] = account_id or next(
+            (aid for aid, row in accounts.items() if row is entry), "")
+        log(f"✅ 命中密钥缓存 account={entry['account_id']} seed={_cache_seed_source()}")
+        return entry
+    except Exception as exc:
+        # 解密失败通常意味着 MachineGuid/hostname 变化或文件被篡改；日志给出原因而不是静默
+        log(f"⚠️ 密钥缓存读取失败: {exc}")
         return None
 
 
-def invalidate_key_cache(data_dir: str) -> None:
+def invalidate_key_cache(data_dir: str, account_id: str = "") -> None:
+    """只删指定账号的缓存条目；不传 account_id 则整个缓存文件删除。"""
     try:
-        os.remove(os.path.join(data_dir, _KEY_CACHE_FILE))
+        path = os.path.join(data_dir, _KEY_CACHE_FILE)
+        if not account_id:
+            os.remove(path)
+            return
+        accounts = _read_cache_accounts(data_dir)
+        if account_id in accounts:
+            accounts.pop(account_id)
+            if accounts:
+                _write_cache_accounts(data_dir, accounts)
+                log(f"🗑️ 已从密钥缓存移除 account={account_id} 剩余{len(accounts)}个账号")
+            else:
+                os.remove(path)
     except OSError:
         pass
 
@@ -211,12 +293,45 @@ def is_message_db_file(name: str) -> bool:
     return "micromsg" in lowered or "message_" in lowered or lowered.startswith("msg")
 
 
+_log_file_path: str = ""
+_log_file_handle = None
+
+def _open_log_file() -> None:
+    global _log_file_handle, _log_file_path
+    path = os.environ.get("DFH_BRIDGE_LOG_FILE", "").strip()
+    if not path:
+        return
+    _log_file_path = path
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        _log_file_handle = open(path, "a", encoding="utf-8", buffering=1)
+        return
+    except Exception:
+        _log_file_handle = None
+    # 指定路径打不开（例如安装目录无写权限）时，回退到用户临时目录，保证日志仍能落盘
+    try:
+        fallback = os.path.join(tempfile.gettempdir(), "dafuhao-bridge-debug.log")
+        os.makedirs(os.path.dirname(fallback), exist_ok=True)
+        _log_file_handle = open(fallback, "a", encoding="utf-8", buffering=1)
+        _log_file_path = fallback
+        sys.stderr.write(f"[bridge] 日志文件回退到 {fallback}\n")
+    except Exception:
+        _log_file_handle = None
+
+
 def log(message: str) -> None:
     # Handshake lives on stdout (PORT=/WXDL1-READY). Diagnostic lines go to
     # stderr so a long scan cannot fill the parent's unread stdout pipe.
-    line = "[bridge] " + message.encode("ascii", "replace").decode("ascii") + "\n"
+    ts = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+    line = f"[bridge] {message}\n"
+    ts_line = f"{ts} [bridge] {message}\n"
     sys.stderr.write(line)
     sys.stderr.flush()
+    if _log_file_handle:
+        try:
+            _log_file_handle.write(ts_line)
+        except Exception:
+            pass
 
 
 # ---------------------------------------------------------------------------
@@ -852,6 +967,11 @@ def find_keys_4x(reader: MemoryReader, probe_db: str, details: dict | None = Non
     if details["full_scan"]:
         budget = PRIVATE_SCAN_BUDGET
         details["private_budget"] = budget
+        scan_start = time.monotonic()
+        last_log_time = scan_start
+        regions_scanned = 0
+        bytes_scanned = 0
+        log(f"🔍 开始全量内存扫描 budget={budget // 1024 // 1024}MB pid={reader.pid}")
         for base, limit, kind in reader.all_readable_regions():
             if limit <= base:
                 continue
@@ -863,8 +983,26 @@ def find_keys_4x(reader: MemoryReader, probe_db: str, details: dict | None = Non
                 break
             end = min(limit, base + budget)
             details["private_regions"] += 1
+            regions_scanned += 1
+            chunk_start_t = time.monotonic()
             scan_range(base, end, "private_bytes")
-            budget -= end - base
+            chunk_elapsed = time.monotonic() - chunk_start_t
+            chunk_size = end - base
+            bytes_scanned += chunk_size
+            budget -= chunk_size
+            # 每个超过 1 秒的块单独记录（卡住诊断）
+            if chunk_elapsed >= 1.0:
+                log(f"  ⚠️ 慢块 base={hex(base)} size={chunk_size // 1024}KB kind={kind:#x} 耗时={chunk_elapsed:.1f}s")
+            # 每 5 秒打一次进度
+            now = time.monotonic()
+            if now - last_log_time >= 5.0:
+                elapsed = now - scan_start
+                mb_done = bytes_scanned // 1024 // 1024
+                budget_left = budget // 1024 // 1024
+                log(f"  进度 {elapsed:.0f}s 已扫 {mb_done}MB 剩余预算 {budget_left}MB regions={regions_scanned} candidates={len(candidates)}")
+                last_log_time = now
+        total_elapsed = time.monotonic() - scan_start
+        log(f"🏁 全量扫描完成 耗时={total_elapsed:.1f}s regions={regions_scanned} bytes={bytes_scanned // 1024 // 1024}MB candidates={len(candidates)} budget_exhausted={details.get('private_budget_exhausted', False)}")
         details["private_scan_complete"] = bool(details["private_regions"] and details["private_bytes"]
                                                 and not details.get("private_budget_exhausted"))
         if details["private_regions"] and not details["private_bytes"]:
@@ -1240,8 +1378,8 @@ class Bridge:
         self.profile = PROFILE_3X if account["generation"] == "3x" else PROFILE_4X
         # cache_only=True: only use cached key, skip memory scan entirely (fast reconnect)
         if cache_only and not self.key_hex:
-            cached = load_key_cache(self.data_dir)
-            if cached and cached.get("account_id") == account_id:
+            cached = load_key_cache(self.data_dir, account_id)
+            if cached:
                 cached_key = cached.get("key_hex", "")
                 if cached_key and len(cached_key) == 64:
                     cached_profile = PROFILE_3X if account["generation"] == "3x" else PROFILE_4X
@@ -1268,8 +1406,8 @@ class Bridge:
             self.key_source = "env"
         elif not self.key_hex:
             # --- try key cache before expensive memory scan ---
-            cached = load_key_cache(self.data_dir)
-            if cached and cached.get("account_id") == account_id:
+            cached = load_key_cache(self.data_dir, account_id)
+            if cached:
                 cached_key = cached.get("key_hex", "")
                 if cached_key and len(cached_key) == 64:
                     cached_profile = PROFILE_3X if account["generation"] == "3x" else PROFILE_4X
@@ -1282,7 +1420,7 @@ class Bridge:
                         self.key_source = "cache"
                     else:
                         log("⚠️ 密钥缓存失效，重新扫描")
-                        invalidate_key_cache(self.data_dir)
+                        invalidate_key_cache(self.data_dir, account_id)
             if not self.key_hex:
                 self.key_source = ""
                 self._scan_key(account, probe)
@@ -1320,6 +1458,7 @@ class Bridge:
             self.scan_details = {"pids": [], "generation": account["generation"]}
             log(self.scan_note)
             return
+        scan_total_start = time.monotonic()
         scan_rows = []
         for pid in pids:
             reader = MemoryReader(pid)
@@ -1330,18 +1469,20 @@ class Bridge:
                     scan_rows.append(details)
                     log(f"⚠️ pid={pid} OpenProcess 失败: {reader.open_error}")
                     continue
-                log(f"🔎 pid={pid} 开始扫描内存密钥 (generation={account['generation']})")
+                log(f"🔎 pid={pid} 开始扫描内存密钥 (generation={account['generation']}) probe={probe}")
+                pid_start = time.monotonic()
                 if account["generation"] == "3x":
                     keys = find_keys_3x(reader, probe)
                     details["legacy_matches"] = len(keys)
-                    log(f"   legacy_matches={len(keys)}")
+                    log(f"   legacy_matches={len(keys)} 耗时={time.monotonic()-pid_start:.1f}s")
                 else:
                     keys = find_keys_4x(reader, probe, details)
                     log(f"   module={details.get('module')} candidates={details.get('candidates')} "
                         f"salt_hits={details.get('salt_hits')} xor_hits={details.get('xor_hits')} "
                         f"private_scan_complete={details.get('private_scan_complete')} "
                         f"private_budget_exhausted={details.get('private_budget_exhausted')} "
-                        f"module_error={details.get('module_error')} keys_found={len(keys)}")
+                        f"module_error={details.get('module_error')} keys_found={len(keys)} "
+                        f"耗时={time.monotonic()-pid_start:.1f}s")
                 scan_rows.append(details)
                 for key in keys:
                     profile = self.profile or (PROFILE_3X if account["generation"] == "3x" else PROFILE_4X)
@@ -1359,10 +1500,11 @@ class Bridge:
                         account["label"] = details.get("matched_account") or account["label"]
                         account["id"] = details.get("matched_id") or account["id"]
                     self.scan_details = {"pids": scan_rows, "generation": account["generation"]}
-                    log("✅ 已取得数据库密钥")
+                    log(f"✅ 已取得数据库密钥 总耗时={time.monotonic()-scan_total_start:.1f}s")
                     return
             finally:
                 reader.close()
+        total_elapsed = time.monotonic() - scan_total_start
         self.scan_details = {"pids": scan_rows, "generation": account["generation"]}
         if (not any(row.get("module") for row in scan_rows)
                 and any(row.get("module_error") for row in scan_rows)):
@@ -1381,44 +1523,9 @@ class Bridge:
         else:
             self.scan_code = "KEY_SCAN_MISS"
             self.scan_note = "微信进程可读但未找到可校验密钥，请检查微信版本和采集端权限"
+        log(f"❌ 密钥扫描失败 code={self.scan_code} 总耗时={total_elapsed:.1f}s")
         log(self.scan_note)
         log(f"🔍 扫描详情: {json.dumps(self.scan_details, ensure_ascii=False, default=str)}")
-        """Accept an operator-provided 64-hex key, verified against the probe db.
-
-        Usable BEFORE /start succeeds: the account context may come from the
-        explicit id, from the previous /start attempt, or from a single-account
-        machine (auto-select).
-        """
-        candidate = (key_hex or "").strip().lower()
-        if not candidate or len(candidate) != 64 or any(ch not in "0123456789abcdef" for ch in candidate):
-            raise ValueError("密钥必须是 64 位十六进制字符")
-        account = self.account
-        if account is None:
-            wanted = (account_id or "").strip()
-            rows = self.accounts()
-            if wanted:
-                account = next((row for row in rows if row["id"] == wanted or row["label"] == wanted), None)
-            elif len(rows) == 1:
-                account = rows[0]
-            elif not rows:
-                raise ValueError("未找到微信数据目录，请先登录微信")
-            else:
-                raise ValueError("存在多个微信账号，请通过 accountId 指定注入目标")
-        probe = probe_db_for(account["directory"], account["generation"])
-        if not probe:
-            raise ValueError("该账号数据目录中没有可校验的数据库")
-        profile = PROFILE_3X if account["generation"] == "3x" else PROFILE_4X
-        mode = verify_key_any(profile, bytes.fromhex(candidate), probe)
-        if not mode:
-            raise ValueError("密钥校验失败：与当前微信账号数据库不匹配")
-        self.profile = profile
-        self.key_hex = candidate
-        self.key_mode = mode
-        self.key_map = {os.path.abspath(probe): candidate, os.path.basename(probe): candidate}
-        self.key_source = "operator"
-        self.error = ""
-        self.error_code = ""
-        return True
 
     # -- contacts ---------------------------------------------------------
     def _remember_user(self, contacts: dict[str, str], rooms: dict[str, str], user, *names) -> None:
@@ -2105,6 +2212,9 @@ def main() -> None:
     token = os.environ.get("DFH_BRIDGE_TOKEN", "")
     data_dir = os.environ.get("DFH_BRIDGE_DATA_DIR") or os.path.join(os.path.expanduser("~"), ".wechat-bridge")
     os.makedirs(data_dir, exist_ok=True)
+    _open_log_file()
+    log(f"bridge 启动 pid={os.getpid()} data_dir={data_dir}")
+    log(f"密钥缓存: AES={'可用' if AES is not None else '不可用(pycryptodome未加载)'} seed={_cache_seed_source()}")
     server = BridgeServer(token, data_dir)
     port = 0
     args = sys.argv[1:]

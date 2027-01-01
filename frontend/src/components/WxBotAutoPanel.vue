@@ -20,6 +20,13 @@ const accountDialog = ref(false)
 const availableAccounts = ref([])
 const accountsLoading = ref(false)
 const accountsError = ref('')
+// 最近活跃的账号 wxid，用于在弹框中标记"当前登录"
+const detectedWxid = computed(() => {
+  if (wxid.value) return wxid.value
+  if (!availableAccounts.value.length) return ''
+  const sorted = [...availableAccounts.value].sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0))
+  return sorted[0]?.wxid || sorted[0]?.id || ''
+})
 
 // 分组列表
 const groups = ref([])
@@ -230,7 +237,7 @@ onBeforeUnmount(() => { clearInterval(statsTimer) })
       :accounts="availableAccounts"
       :loading="accountsLoading"
       :error="accountsError"
-      :current-wxid="wxid || ''"
+      :current-wxid="detectedWxid"
       @select="onAccountSelected"
       @close="accountDialog = false"
       @refresh="loadAccounts"

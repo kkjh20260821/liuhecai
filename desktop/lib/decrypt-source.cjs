@@ -312,10 +312,12 @@ function mapRecallMessage(msg, wxid) {
   }
 }
 class DecryptSource {
-  constructor({ env = process.env, resourcesPath, userDataPath, log = () => {} } = {}) {
+  constructor({ env = process.env, resourcesPath, userDataPath, bridgeLogPath, log = () => {} } = {}) {
     this.env = env
     this.resourcesPath = resourcesPath || process.cwd()
     this.userDataPath = userDataPath || process.cwd()
+    // bridge 详细日志优先写调用方指定的安装目录路径，缺省回退 userData
+    this.bridgeLogPath = bridgeLogPath || path.join(this.userDataPath, 'bridge-debug.log')
     this.log = log
     this.child = null
     this.port = 0
@@ -412,7 +414,7 @@ class DecryptSource {
     this.stderrTail = ''
     const child = spawn(cmd, args, {
       cwd: scriptDir, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
-      env: { ...this.env, DFH_BRIDGE_TOKEN: tempToken, DFH_BRIDGE_DATA_DIR: dataDir, PYTHONIOENCODING: 'utf-8' },
+      env: { ...this.env, DFH_BRIDGE_TOKEN: tempToken, DFH_BRIDGE_DATA_DIR: dataDir, PYTHONIOENCODING: 'utf-8', DFH_BRIDGE_LOG_FILE: this.bridgeLogPath },
     })
     child.stderr.on('data', chunk => { this.stderrTail = (this.stderrTail + chunk.toString('utf8')).slice(-400) })
     child.on('error', () => {})
@@ -429,6 +431,13 @@ class DecryptSource {
       }
       const accounts = await this.request('/accounts')
       const result = Array.isArray(accounts?.accounts) ? accounts.accounts : []
+      // Pre-warm _cachedAccountId from the most-recently-active account so that
+      // start() can attempt cacheOnly=true even on the first run after a restart.
+      // This is only a hint: start() already falls back to a full scan on CACHE_UNAVAILABLE.
+      if (result.length && !this._cachedAccountId) {
+        const sorted = [...result].sort((a, b) => (Number(b.lastActive) || 0) - (Number(a.lastActive) || 0))
+        if (sorted[0]?.id) this._cachedAccountId = sorted[0].id
+      }
       // Stash the bridge for start() to reuse instead of respawning
       this._listAccountsChild = child
       this._listAccountsPort = this.port
@@ -600,7 +609,7 @@ class DecryptSource {
       this.stderrTail = ''
       const child = this.child = spawn(cmd, args, {
         cwd: scriptDir, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
-        env: { ...this.env, DFH_BRIDGE_TOKEN: this.token, DFH_BRIDGE_DATA_DIR: this.dataDir, PYTHONIOENCODING: 'utf-8' },
+        env: { ...this.env, DFH_BRIDGE_TOKEN: this.token, DFH_BRIDGE_DATA_DIR: this.dataDir, PYTHONIOENCODING: 'utf-8', DFH_BRIDGE_LOG_FILE: this.bridgeLogPath },
       })
       child.stderr.on('data', chunk => {
         const text = chunk.toString('utf8').trim()
@@ -653,7 +662,9 @@ class DecryptSource {
       // --- cacheOnly fast path (mirrors dafuhaovip reconnect_cache pattern) ---
       // If the last successful start used this accountId, try cacheOnly=true first.
       // Bridge will skip memory scanning and use persisted key_cache.json.
-      const tryCache = this._cachedAccountId === selected.id
+      // Also attempt cacheOnly when the bridge was kept alive from listAccounts():
+      // it has already scanned accounts so key_cache.json may already be populated.
+      const tryCache = this._cachedAccountId === selected.id || reusingListChild
       this._usedCacheOnly = tryCache
       this.log(`[bridge] POST /start cacheOnly=${tryCache}`)
 
@@ -934,11 +945,9 @@ class DecryptSource {
 
   async stop() {
     this.startReject = null
-    // On abnormal stop reset the cache flag so next start does a fresh scan
-    if (this.state === 'error') {
-      this._cachedAccountId = ''
-      clearStartupCache(this.userDataPath)
-    }
+    // 只有密钥缓存被 bridge 明确判定无效时才清缓存（CACHE_UNAVAILABLE 已在 /start
+    // 与 /status 分支就地处理）。进程崩溃、扫描超时等临时故障不清：key_cache.json
+    // 里的密钥仍然有效，清掉会导致下次启动永远走全量扫描。
     this.controller.abort()
     clearTimeout(this.retryTimer); this.retryTimer = null
     this._stopHealthCheck()

@@ -25,8 +25,20 @@ function logToFile(args, level) {
   } catch { /* 日志失败不能影响主流程 */ }
 }
 app.whenReady().then(() => {
-  try { _logFile = path.join(app.getPath('userData'), 'main-debug.log') } catch { /* ignore */ }
+  try { _logFile = path.join(resolveLogDir(), 'main-debug.log') } catch { /* ignore */ }
 })
+// 日志目录优先用安装目录（exe 所在目录的 logs 子目录），写不进去时回退 userData
+function resolveLogDir() {
+  try {
+    if (app.isPackaged) {
+      const dir = path.join(path.dirname(app.getPath('exe')), 'logs')
+      fs.mkdirSync(dir, { recursive: true })
+      fs.accessSync(dir, fs.constants.W_OK)
+      return dir
+    }
+  } catch { /* 安装目录不可写，走回退 */ }
+  return app.getPath('userData')
+}
 for (const level of ['log', 'warn', 'error']) {
   const original = console[level].bind(console)
   console[level] = (...args) => { original(...args); logToFile(args, level.toUpperCase()) }
@@ -196,7 +208,7 @@ function getWxAutoService() {
   if (wechatChannel==='sqlite') return new PlainSource(process.env.DFH_WECHAT_DB,process.env.DFH_WECHAT_ACCOUNT)
   if (wechatChannel==='callback') return new CallbackSource(Number(process.env.DFH_WECHAT_PORT),process.env.DFH_WECHAT_CALLBACK_KEY,process.env.DFH_WECHAT_ACCOUNT)
   if (wechatChannel==='hook') return new HookSource({ env: process.env, resourcesPath: process.resourcesPath, userDataPath: app.getPath('userData'), log: message => console.log(message) })
-  if (wechatChannel==='decrypt') return new DecryptSource({ env: decryptSourceEnv(), resourcesPath: process.resourcesPath, userDataPath: app.getPath('userData'), log: message => console.log(message) })
+  if (wechatChannel==='decrypt') return new DecryptSource({ env: decryptSourceEnv(), resourcesPath: process.resourcesPath, userDataPath: app.getPath('userData'), bridgeLogPath: path.join(resolveLogDir(), 'bridge-debug.log'), log: message => console.log(message) })
   return useCarProtocol
     ? new WxAutoService({ appPath: app.getAppPath(),
       resourcesPath: process.env.DFH_WXAUTO_RESOURCES_DIR || (app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '..', 'analysis/3.0.76-wechat/app/resources')),

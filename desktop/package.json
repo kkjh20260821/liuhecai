@@ -8,6 +8,7 @@
   "scripts": {
     "postinstall": "node node_modules/electron/install.js && node scripts/patch-nsis-template.cjs",
     "build:renderer": "node scripts/build-renderer.cjs",
+    "build:bridge": "node scripts/build-bridge.cjs",
     "start": "electron .",
     "dev": "npm run build:renderer && electron .",
     "pack": "npm run build:renderer && electron-builder --win --x64 --dir",

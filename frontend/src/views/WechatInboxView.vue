@@ -70,6 +70,13 @@ const accountDialog = ref(false)
 const availableAccounts = ref([])
 const accountsLoading = ref(false)
 const accountsError = ref('')
+// 最近活跃的账号 wxid，用于在弹框中标记"当前登录"
+const detectedWxid = computed(() => {
+  if (wechatSync.value.wxid) return wechatSync.value.wxid
+  if (!availableAccounts.value.length) return ''
+  const sorted = [...availableAccounts.value].sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0))
+  return sorted[0]?.wxid || sorted[0]?.id || ''
+})
 
 async function loadAccounts() {
   accountsLoading.value = true
@@ -562,7 +569,7 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); silentReque
       :accounts="availableAccounts"
       :loading="accountsLoading"
       :error="accountsError"
-      :current-wxid="wechatSync.wxid || ''"
+      :current-wxid="detectedWxid"
       @select="onAccountSelected"
       @close="accountDialog = false"
       @refresh="loadAccounts"
