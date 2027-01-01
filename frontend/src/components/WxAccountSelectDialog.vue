@@ -6,6 +6,7 @@ const props = defineProps({
   accounts: { type: Array, default: () => [] },
   loading: Boolean,
   error: { type: String, default: '' },
+  currentWxid: { type: String, default: '' },
 })
 const emit = defineEmits(['select', 'close', 'refresh'])
 
@@ -55,6 +56,7 @@ function confirm() {
                 <small v-if="acct.lastActive">最近活跃：{{ formatTime(acct.lastActive) }}</small>
                 <small v-else>账号 ID：{{ acct.id }}</small>
               </span>
+              <span v-if="currentWxid && (acct.wxid === currentWxid || acct.label === currentWxid || acct.id === currentWxid)" class="wxacct-online">当前登录</span>
               <span v-if="selected?.id === acct.id" class="wxacct-check">✓</span>
             </button>
           </div>
@@ -114,6 +116,10 @@ function confirm() {
 .wxacct-info b { font-size: 14px; font-weight: 700; color: #1a2535; }
 .wxacct-info small { font-size: 12px; color: #7a8898; }
 .wxacct-check { font-size: 18px; color: #1d75d5; font-weight: 700; }
+.wxacct-online {
+  font-size: 11px; font-weight: 700; color: #166534;
+  background: #dcfce7; border-radius: 4px; padding: 2px 7px; flex-shrink: 0;
+}
 .wxacct-footer {
   display: flex; gap: 10px; justify-content: flex-end;
   padding: 14px 20px; border-top: 1px solid #eef2f8; flex-shrink: 0;

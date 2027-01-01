@@ -562,6 +562,7 @@ onBeforeUnmount(() => { clearInterval(statsTimer); requests.abort(); silentReque
       :accounts="availableAccounts"
       :loading="accountsLoading"
       :error="accountsError"
+      :current-wxid="wechatSync.wxid || ''"
       @select="onAccountSelected"
       @close="accountDialog = false"
       @refresh="loadAccounts"

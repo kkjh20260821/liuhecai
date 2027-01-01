@@ -230,6 +230,7 @@ onBeforeUnmount(() => { clearInterval(statsTimer) })
       :accounts="availableAccounts"
       :loading="accountsLoading"
       :error="accountsError"
+      :current-wxid="wxid || ''"
       @select="onAccountSelected"
       @close="accountDialog = false"
       @refresh="loadAccounts"
