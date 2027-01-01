@@ -6,6 +6,36 @@ final class IssueSettlementService
 {
     public function __construct(private JsonStore $store,private mixed $clock=null){}
     private function now():int{return $this->clock?($this->clock)():time();}
+    /** Queue one eligible draw at a time using the shared state-store lock. */
+    private function queueAutomatic(int $now):void
+    {
+        $this->store->update(function($s)use($now){
+            foreach($s['settlementOperations']??[] as $task)if(in_array($task['status']??null,['QUEUED','RUNNING'],true))return $s;
+            foreach(IssueCatalog::MARKETS as $market){
+                $catalog=$s['issueCatalog']['markets'][$market]??null;if(!is_array($catalog))continue;
+                $rows=$catalog['items']??[];usort($rows,static function($a,$b){try{return IssueSchedule::timestamp($a['drawAt']??null)<=>IssueSchedule::timestamp($b['drawAt']??null);}catch(\Throwable){return 0;}});
+                foreach($rows as $row){
+                    $issue=$row['issueNumber']??null;if(!is_string($issue)||($row['status']??null)!=='CLOSED'||isset($s['issueDeletionFences'][$market.':'.$issue]))continue;
+                    try{$drawAt=IssueSchedule::timestamp($row['drawAt']??null);if($drawAt->getTimestamp()>$now)continue;}catch(\Throwable){continue;}
+                    if(!is_array($row['numbers']??null)||count($row['numbers'])!==6||!isset($row['special']))continue;
+                    $key=$market.':'.$issue;$slot=$s['settlementIssueStates'][$key]??['generation'=>0,'settleId'=>null,'undoId'=>null];
+                    if(!empty($slot['autoSettlementSuppressed']))continue;
+                    $prior=isset($slot['settleId'])?($s['settlementOperations'][$slot['settleId']]??null):null;
+                    if($prior)continue;
+                    $policy=$s['settlementPolicies'][$market]??null;if(!$policy||($policy['version']??null)!==ReferenceSettlementCalculator::VERSION)continue;
+                    try{IssueDeletionGuard::available($s,$market,$issue);$orders=self::orders($s,$market,$issue);}catch(\Throwable){continue;}
+                    if(!$orders||count($orders)>5000||array_sum(array_map(static fn($r)=>count($r['order']['items']??[]),$orders))>20000)continue;
+                    foreach($orders as $r)if(($r['order']['status']??null)==='SETTLED'||!empty($r['order']['settledAt']))continue 2;
+                    $id='settle_'.bin2hex(random_bytes(12));$generation=(int)($slot['generation']??0)+1;
+                    $task=['id'=>$id,'lotteryCode'=>$market,'issueNumber'=>$issue,'action'=>'SETTLE','status'=>'QUEUED','completed'=>0,'total'=>count($orders),'reviewCount'=>0,'reviews'=>[],'error'=>null,'createdAt'=>gmdate(DATE_ATOM,$now),'updatedAt'=>gmdate(DATE_ATOM,$now),'finishedAt'=>null,'generation'=>$generation,'revision'=>1,'policy'=>$policy,'sourceSettlementProven'=>false,'prepared'=>true,'fenced'=>true,'draw'=>self::draw($row,$market),'rosterHash'=>self::rosterHash($orders),'orders'=>$orders,'results'=>[],'accountTotals'=>[],'requestKeys'=>[],'trigger'=>'AUTO_DRAW'];
+                    $task['drawAt']=$row['drawAt'];$s['settlementOperations'][$id]=$task;$s['settlementIssueStates'][$key]=['generation'=>$generation,'settleId'=>$id,'undoId'=>null];
+                    $s['adminAudit'][]=['id'=>'settlement_auto_queue_'.bin2hex(random_bytes(10)),'actor'=>'settlement-worker','action'=>'AUTO_SETTLE_QUEUED','entityId'=>$id,'createdAt'=>gmdate(DATE_ATOM,$now)];
+                    return $s;
+                }
+            }
+            return $s;
+        });
+    }
     private static function actor(array $s,string $token):array
     {
         $actor=AdminAuthService::session($s,$token);if(!$actor)throw new AccountException('AUTH_REQUIRED','管理员会话已失效',401);
@@ -97,7 +127,9 @@ final class IssueSettlementService
     private static function sum(int $a,int $b):int{if($b>0&&$a>PHP_INT_MAX-$b||$b<0&&$a<PHP_INT_MIN-$b)throw new \OverflowException('账户汇总金额超限');return $a+$b;}
     public function tick():void
     {
-        $ready=null;foreach($this->store->read()['settlementOperations']??[] as $t)if(in_array($t['status'],['QUEUED','RUNNING'],true)){$ready=$t['id'];break;}if(!$ready)return;$now=$this->now();
+        $now=$this->now();$ready=null;foreach($this->store->read()['settlementOperations']??[] as $t)if(in_array($t['status'],['QUEUED','RUNNING'],true)){$ready=$t['id'];break;}
+        if(!$ready){$this->queueAutomatic($now);foreach($this->store->read()['settlementOperations']??[] as $t)if(in_array($t['status'],['QUEUED','RUNNING'],true)){$ready=$t['id'];break;}}
+        if(!$ready)return;
         try{$this->store->update(function($s)use($ready,$now){$t=$s['settlementOperations'][$ready]??null;if(!$t||!in_array($t['status'],['QUEUED','RUNNING'],true))return $s;
             $t['updatedAt']=gmdate(DATE_ATOM,$now);$t['revision']++;
             if($t['status']==='QUEUED'){$t['status']='RUNNING';$s['settlementOperations'][$ready]=$t;return $s;}
@@ -125,7 +157,7 @@ final class IssueSettlementService
                 foreach($settled['results'] as $key=>$r){$o=OrderLedger::normalize($r['before']);$o['revision']=$orders[$key]['order']['revision']+1;self::replaceOrder($s,$r['ownerId'],$orders[$key]['index'],$o);}
                 $s['issueCatalog']['markets'][$market]['items'][$index]['status']='CLOSED';$settled['status']='UNDONE';$settled['revision']++;$settled['updatedAt']=gmdate(DATE_ATOM,$now);$s['settlementOperations'][$settled['id']]=$settled;
                 foreach($settled['accountTotals'] as $owner=>$fields)foreach($fields as $field=>$n)$t['accountTotals'][$owner][$field]=-(int)$n;
-                $slotKey=$market.':'.$issue;$s['settlementIssueStates'][$slotKey]['settleId']=null;
+                $slotKey=$market.':'.$issue;$s['settlementIssueStates'][$slotKey]['settleId']=null;$s['settlementIssueStates'][$slotKey]['autoSettlementSuppressed']=true;
             }
             foreach($t['accountTotals'] as &$fields)foreach($fields as &$n)$n=(string)$n;unset($fields,$n);
             $t['status']='COMPLETED';$t['completed']=$t['total'];$t['finishedAt']=gmdate(DATE_ATOM,$now);$t['error']=null;$s['settlementOperations'][$ready]=$t;
